@@ -142,12 +142,23 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
   const [selectedApp, setSelectedApp] = useState(initialAppId);
   const alive = useRef(true);
   const errorDialogRef = useRef(null);
+  const gateDialogRef = useRef(null);
 
-  useEffect(() => () => { alive.current = false; }, []);
+  // Set true on setup too: Strict Mode runs setup, cleanup, setup, and the cleanup alone would leave it false.
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   useEffect(() => {
     if (error) errorDialogRef.current?.focus();
   }, [error]);
+
+  // The readiness gate is modal: move focus in when it opens, give it back when it closes.
+  const gateOpen = !!gate;
+  useEffect(() => {
+    if (!gateOpen) return undefined;
+    const before = document.activeElement;
+    gateDialogRef.current?.focus();
+    return () => { if (before && before.isConnected && typeof before.focus === 'function') before.focus(); };
+  }, [gateOpen]);
 
   useEffect(() => {
     let mounted = true;
@@ -524,8 +535,20 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
             aria-labelledby="appmkt-gate-title"
             aria-describedby="appmkt-gate-msg"
             tabIndex={-1}
+            ref={gateDialogRef}
             onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => { if (e.key === 'Escape' && !gate.working) closeGate(); }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && !gate.working) { closeGate(); return; }
+              if (e.key !== 'Tab') return;
+              // Keep Tab inside the dialog.
+              const items = [...e.currentTarget.querySelectorAll('button:not([disabled])')];
+              if (!items.length) { e.preventDefault(); e.currentTarget.focus(); return; }
+              const first = items[0];
+              const last = items[items.length - 1];
+              const at = document.activeElement;
+              if (e.shiftKey && (at === first || at === e.currentTarget)) { e.preventDefault(); last.focus(); }
+              else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+            }}
             data-testid="appmkt-gate-modal"
           >
             <div className="appmkt-error-head">
@@ -533,7 +556,7 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
             </div>
             <p className="appmkt-error" id="appmkt-gate-msg" data-testid="appmkt-gate-message">{gate.result.message}</p>
             {gate.note && <p className="appmkt-error-hint" data-testid="appmkt-gate-note">{gate.note}</p>}
-            {gate.result.action && gate.result.action.kind !== 'free_up_space' && (
+            {gate.result.action && gate.result.action.kind !== 'free_up_space' && gate.result.action.kind !== 'retry' && (
               <p className="appmkt-error-hint" data-testid="appmkt-gate-action">{gate.result.action.label}</p>
             )}
             <div className="appmkt-error-actions">
@@ -542,9 +565,7 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
                   {gate.working ? GATE_COPY.freeing : (gate.result.action.label || GATE_COPY.free)}
                 </button>
               )}
-              {gate.result.action?.kind !== 'free_up_space' && (
-                <button type="button" className="appmkt-error-ok" onClick={retryGate} data-testid="appmkt-gate-retry">{GATE_COPY.retry}</button>
-              )}
+              <button type="button" className="appmkt-error-ok" onClick={retryGate} disabled={gate.working} data-testid="appmkt-gate-retry">{GATE_COPY.retry}</button>
               <button type="button" className="appmkt-error-ok" onClick={closeGate} disabled={gate.working} data-testid="appmkt-gate-close">{GATE_COPY.close}</button>
             </div>
           </div>

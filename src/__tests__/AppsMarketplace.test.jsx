@@ -1,3 +1,4 @@
+import React from 'react';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -543,6 +544,53 @@ describe('AppsMarketplace install readiness (desktop bridge)', () => {
     await waitFor(() => expect(screen.getByTestId('appmkt-gate-note').textContent).toBe('Freed up space.'));
     expect(installApp).not.toHaveBeenCalled();
     expect(screen.getByTestId('appmkt-gate-free')).toBeTruthy();
+  });
+
+  it('Try again stays next to Free up space, so a recheck works after space was freed elsewhere', async () => {
+    fetchEnginePreflight.mockResolvedValueOnce(LOW).mockResolvedValue({ ok: true });
+    await open();
+    await screen.findByTestId('appmkt-gate-free');
+    fireEvent.click(screen.getByTestId('appmkt-gate-retry'));
+    await waitFor(() => expect(installApp).toHaveBeenCalledTimes(1));
+  });
+
+  it('a bridge failure keeps the install blocked with a retryable gate', async () => {
+    fetchEnginePreflight.mockResolvedValueOnce({ ok: false, code: 'bridge_error', message: 'We could not check. Try again.', action: { kind: 'retry', label: 'Try again' } }).mockResolvedValue({ ok: true });
+    await open();
+    await screen.findByTestId('appmkt-gate-retry');
+    expect(installApp).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('appmkt-gate-action')).toBeNull();
+    fireEvent.click(screen.getByTestId('appmkt-gate-retry'));
+    await waitFor(() => expect(installApp).toHaveBeenCalledTimes(1));
+  });
+
+  it('focus moves into the gate, Tab stays inside, Escape closes, and focus returns to Install', async () => {
+    fetchEnginePreflight.mockResolvedValue(LOW);
+    fetchCatalog.mockResolvedValue(CATALOG);
+    render(<AppsMarketplace installedApps={[]} onInstalled={vi.fn()} onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText('Git + GitHub CLI')).toBeTruthy());
+    const install = screen.getAllByRole('button', { name: /^install/i })[0];
+    install.focus();
+    fireEvent.click(install);
+    const modal = await screen.findByTestId('appmkt-gate-modal');
+    await waitFor(() => expect(document.activeElement).toBe(modal));
+    const close = screen.getByTestId('appmkt-gate-close');
+    close.focus();
+    const tab = fireEvent.keyDown(close, { key: 'Tab' });
+    expect(tab).toBe(false); // prevented: wrapped to the first button instead of leaving
+    expect(document.activeElement).toBe(screen.getByTestId('appmkt-gate-free'));
+    fireEvent.keyDown(modal, { key: 'Escape' });
+    expect(screen.queryByTestId('appmkt-gate-modal')).toBeNull();
+    expect(document.activeElement).toBe(install);
+  });
+
+  it('works under React Strict Mode (the mount guard survives setup, cleanup, setup)', async () => {
+    fetchEnginePreflight.mockResolvedValue(LOW);
+    fetchCatalog.mockResolvedValue(CATALOG);
+    render(<React.StrictMode><AppsMarketplace installedApps={[]} onInstalled={vi.fn()} onClose={() => {}} /></React.StrictMode>);
+    await waitFor(() => expect(screen.getByText('Git + GitHub CLI')).toBeTruthy());
+    fireEvent.click(screen.getAllByRole('button', { name: /^install/i })[0]);
+    await screen.findByTestId('appmkt-gate-modal');
   });
 
   it('a failed reclaim shows plain copy and keeps the action', async () => {

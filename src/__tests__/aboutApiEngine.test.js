@@ -24,6 +24,16 @@ describe('fetchEnginePreflight', () => {
     global.fetch.mockResolvedValue(r);
     expect(await fetchEnginePreflight()).toBeNull();
   });
+  it('a bridge 500 (handler failed) is a retryable refusal, never "no bridge"', async () => {
+    global.fetch.mockResolvedValue(res({ ok: false, error: 'desktop_bridge_failed' }, { status: 500 }));
+    const r = await fetchEnginePreflight();
+    expect(r).toMatchObject({ ok: false, code: 'bridge_error', action: { kind: 'retry' } });
+    expect(r.message).not.toMatch(/podman|\bVM\b|container|engine|image/i);
+  });
+  it('a 5xx with a non-JSON body (an edge error page) is still "no bridge"', async () => {
+    global.fetch.mockResolvedValue(res('<html>', { status: 502, type: 'text/html' }));
+    expect(await fetchEnginePreflight()).toBeNull();
+  });
   it('is null when the request itself fails', async () => {
     global.fetch.mockRejectedValue(new TypeError('Failed to fetch'));
     expect(await fetchEnginePreflight()).toBeNull();
