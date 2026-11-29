@@ -59,6 +59,34 @@ export async function requestDesktopUpgrade() {
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
+/** Install readiness on the desktop's own workspace storage. `null` = no bridge (cloud, BYOD, an older desktop):
+ *  callers must then behave exactly as before. Anything else is `{ ok, code?, message?, action? }`. */
+export async function fetchEnginePreflight() {
+  try {
+    const res = await fetch('/desktop/v1/engine/preflight', { credentials: 'omit' });
+    const type = res.headers.get('content-type') || '';
+    if (!res.ok || !type.includes('application/json')) return null;
+    const body = await res.json();
+    return body && typeof body.ok === 'boolean' ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+/** User-initiated Free up space. Resolves `{ status, body }`; never throws on an HTTP status. */
+export async function requestEngineReclaim() {
+  try {
+    const res = await fetch('/desktop/v1/engine/reclaim', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    return { status: res.status, body: await res.json().catch(() => ({})) };
+  } catch {
+    return { status: 0, body: {} };
+  }
+}
+
 export function cloudSlug() {
   return isWorkspaceSpa() ? workspaceSlug() : null;
 }

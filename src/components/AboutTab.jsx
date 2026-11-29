@@ -92,6 +92,10 @@ export default function AboutTab() {
         {c && !c.legacy && <Resources c={c} />}
         {d?.vm && <Row label="Podman VM allocation" scope="desktop">{renderVm(d.vm)}</Row>}
         {d?.host && <Row label="Physical host" scope="desktop">{renderHost(d.host)}</Row>}
+        {d?.engine && <Row label="Engine in use" scope="desktop">{renderEngine(d.engine)}</Row>}
+        {d?.engine && <Row label="Engine selection" scope="desktop">{d.engine.selection_source || 'Unknown'}</Row>}
+        {d?.engine && <Row label="Engine storage" scope="desktop">{renderEngineStorage(d.engine.storage)}</Row>}
+        {d?.engine && <Row label="Install space floor" scope="desktop">{renderEngineFloor(d.engine)}</Row>}
       </Section>
 
       <Section title="Update">
@@ -104,6 +108,26 @@ export default function AboutTab() {
 function renderVm(vm) {
   if (vm.state && vm.state !== 'ok') return renderFact(vm);
   return `${vm.cpus ?? '?'} CPU, ${vm.memory_mib ? fmtBytes(vm.memory_mib * 1048576) : '?'} RAM, ${vm.disk_gib ?? '?'} GiB disk${vm.source === 'default' ? ' (init defaults)' : ''}`;
+}
+
+function renderEngine(e) {
+  const parts = [e.kind || 'Unknown'];
+  if (e.version) parts.push(`version ${e.version}`);
+  if (e.api_version) parts.push(`API ${e.api_version}`);
+  if (e.rootless === true) parts.push('rootless');
+  else if (e.rootless === false) parts.push('rootful');
+  return parts.join(', ');
+}
+
+function renderEngineStorage(s) {
+  if (!s || s.state !== 'ok') return 'Unknown';
+  const rec = typeof s.reclaimable_bytes === 'number' ? `, up to ${fmtBytes(s.reclaimable_bytes)} can be freed` : '';
+  return `${fmtBytes(s.free_bytes)} free of ${fmtBytes(s.total_bytes)}${rec}`;
+}
+
+function renderEngineFloor(e) {
+  if (typeof e.floor_bytes !== 'number') return 'Unknown';
+  return `${fmtBytes(e.floor_bytes)} (${e.floor_source || 'default'})`;
 }
 
 function renderHost(h) {
