@@ -36,3 +36,16 @@ describe('manifest app event hooks', () => {
     expect(subscribe).not.toHaveBeenCalled();
   });
 });
+
+describe('bodyWithEventUrl', () => {
+  it('turns a path-only event url into body.path and drops any stale url', async () => {
+    const { bodyWithEventUrl } = await import('../apps/appEventHooks');
+    expect(bodyWithEventUrl({ type: 'managed_app', path: '/', url: 'http://old' }, '/?folder=/x&payload=%5B%5D'))
+      .toEqual({ type: 'managed_app', path: '/?folder=/x&payload=%5B%5D' });
+  });
+  it('keeps an absolute url verbatim and does not treat // as a path', async () => {
+    const { bodyWithEventUrl } = await import('../apps/appEventHooks');
+    expect(bodyWithEventUrl({ type: 'managed_app' }, 'https://h/x').url).toBe('https://h/x');
+    expect(bodyWithEventUrl({ type: 'managed_app' }, '//evil/x').url).toBe('//evil/x');
+  });
+});

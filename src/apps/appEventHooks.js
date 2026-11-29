@@ -28,3 +28,16 @@ export function wireAppEventHooks(contributions, onAction) {
   }
   return () => releases.forEach((release) => release());
 }
+
+// Apply a per-open URL from an app event to a managed window body. A path-only
+// value ("/?folder=...") is resolved by the shell against the app's own origin
+// (appChrome / app_iframe build it from body.path), so the app never has to
+// guess a browser-reachable host; an absolute URL is kept verbatim for apps
+// that already emit one.
+export function bodyWithEventUrl(body, url) {
+  if (typeof url === 'string' && url.startsWith('/') && !url.startsWith('//')) {
+    const { url: _drop, ...rest } = body || {};
+    return { ...rest, path: url };
+  }
+  return { ...(body || {}), url };
+}
