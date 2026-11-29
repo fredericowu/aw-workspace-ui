@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   openAppSpecs, staleAppWindowKeys, retainedAppSlugs, attentionWindowKeys, isStaleWindowSpec,
 } from './appGenerations';
+import { bodyWithEventUrl } from './appEventHooks';
 
 const NO_APPS = new Set();
 
@@ -88,7 +89,7 @@ export function useAppWindowGenerations({ appWindowSpecs, setAppWindowSpecs, ope
       };
       // A per-open URL (e.g. Code Server's open_file hook) is not part of the
       // manifest snapshot: re-apply it over the refreshed body.
-      if (spec.urlOverride) fresh.body = { ...fresh.body, url: spec.urlOverride };
+      if (spec.urlOverride) fresh.body = bodyWithEventUrl(fresh.body, spec.urlOverride);
       return { ...prev, [key]: fresh };
     });
   }, [setAppWindowSpecs]);

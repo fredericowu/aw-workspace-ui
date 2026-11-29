@@ -17,6 +17,7 @@ import { specForOpen } from './apps/appGenerations';
 import { useAppWindowGenerations } from './apps/useAppWindowGenerations';
 import IconStack from './components/IconStack';
 import { usePluginContributions } from './apps/usePluginContributions';
+import { bodyWithEventUrl } from './apps/appEventHooks';
 import BootStatusChip from './components/BootStatusChip';
 import { findWindowSpec, findAppDefaultWindow } from './apps/wireContributions';
 import {
@@ -694,7 +695,7 @@ function AuthenticatedApp() {
     onOpenWindow: (windowId, _appId, eventAction) => {
       let found = findWindowSpec(contributionsRef.current, windowId);
       if (found && eventAction?.url) {
-        found = { ...found, body: { ...found.body, url: eventAction.url }, urlOverride: eventAction.url };
+        found = { ...found, body: bodyWithEventUrl(found.body, eventAction.url), urlOverride: eventAction.url };
       }
       if (found && (found.spec || found.body?.type === 'managed_app' || found.body?.type === 'component')) openAppWindow(found);
     },
