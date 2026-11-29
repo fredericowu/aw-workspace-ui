@@ -250,8 +250,10 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
     try {
       if (needsStorageCheck(app)) {
         const pre = await fetchEnginePreflight();
+        // The Marketplace may have closed while the check was pending: never start an install nobody is looking at.
+        if (!alive.current) return;
         if (pre && !pre.ok) {
-          if (alive.current) setGate({ app, result: pre, working: false, note: null });
+          setGate({ app, result: pre, working: false, note: null });
           return;
         }
       }
