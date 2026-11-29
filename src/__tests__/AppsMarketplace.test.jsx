@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../apps/appsApi', () => ({
   fetchCatalog: vi.fn(),
@@ -11,7 +11,7 @@ vi.mock('../apps/appsApi', () => ({
 import { fetchCatalog, installApp, updateApp, getInstallStatus } from '../apps/appsApi';
 vi.mock('../lib/aboutApi', () => ({ fetchEnginePreflight: vi.fn(), requestEngineReclaim: vi.fn() }));
 import { fetchEnginePreflight, requestEngineReclaim } from '../lib/aboutApi';
-import AppsMarketplace from '../components/AppsMarketplace';
+import AppsMarketplace, { pollInstallStatus } from '../components/AppsMarketplace';
 
 // Minimal fake WebSocket — jsdom doesn't implement a real one, and the
 // component now opens /ws/apps/install-status on mount. Tests that don't
@@ -163,12 +163,17 @@ describe('AppsMarketplace', () => {
     render(<AppsMarketplace installedApps={[{ slug: 'essentials', version: '0.0.9' }]} onInstalled={vi.fn()} onClose={() => {}} />);
 
     const updateButton = await screen.findByRole('button', { name: 'Update to v0.1.0' });
+    // The recovery poll now retries transient failures with backoff before
+    // giving up, so let fake time run past the retry budget.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     fireEvent.click(updateButton);
+    await vi.advanceTimersByTimeAsync(60000);
+    vi.useRealTimers();
 
     const modal = await screen.findByRole('alertdialog', { name: 'Action failed' });
     expect(within(modal).getByTestId('appmkt-error')).toHaveTextContent('Failed to fetch');
     expect(within(modal).getByTestId('appmkt-error-hint')).toHaveTextContent('connection dropped');
-    expect(within(modal).getByTestId('appmkt-error-detail')).toHaveTextContent('TypeError: Failed to fetch');
+    expect(within(modal).getByTestId('appmkt-error-detail')).toHaveTextContent('Failed to fetch');
   });
 
   it('resumes watching an install still in progress after a reload (polling fallback)', async () => {
@@ -626,5 +631,30 @@ describe('AppsMarketplace install readiness (desktop bridge)', () => {
     expect(screen.queryByTestId('appmkt-gate-free')).toBeNull();
     fireEvent.click(screen.getByTestId('appmkt-gate-retry'));
     await waitFor(() => expect(installApp).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('pollInstallStatus transient failures', () => {
+  beforeEach(() => { vi.useFakeTimers(); getInstallStatus.mockReset(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('keeps polling through dropped checks and resolves on installed', async () => {
+    getInstallStatus
+      .mockRejectedValueOnce(new Error('502 Bad Gateway'))
+      .mockRejectedValueOnce(new Error('502 Bad Gateway'))
+      .mockResolvedValueOnce({ status: 'installed' });
+    const p = pollInstallStatus('git', { current: true });
+    await vi.advanceTimersByTimeAsync(60000);
+    await expect(p).resolves.toMatchObject({ status: 'installed' });
+    expect(getInstallStatus).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives up with a clear message after repeated failures', async () => {
+    getInstallStatus.mockRejectedValue(new Error('502 Bad Gateway'));
+    const p = pollInstallStatus('git', { current: true });
+    const assertion = expect(p).rejects.toThrow(/Lost contact with the workspace.*502 Bad Gateway/);
+    await vi.advanceTimersByTimeAsync(120000);
+    await assertion;
+    expect(getInstallStatus).toHaveBeenCalledTimes(5);
   });
 });

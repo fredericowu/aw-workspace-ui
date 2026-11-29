@@ -82,7 +82,8 @@ function WhatYouGetList({ title, items }) {
 // network outage, so callers use this to decide whether it's worth
 // re-checking install-status before showing a hard failure.
 function isDroppedConnectionError(e) {
-  return e instanceof TypeError && /fetch/i.test(String(e.message || ''));
+  const root = e?.cause instanceof TypeError ? e.cause : e;
+  return root instanceof TypeError && /fetch/i.test(String(root.message || ''));
 }
 
 // Builds a rich, renderable error from a thrown value — a short summary
@@ -107,18 +108,35 @@ function describeActionError(action, appName, e) {
 // Poll GET /api/apps/{slug}/install-status until the background install
 // (kicked off by installApp) lands on installed or failed. `alive` is a ref
 // so a closed panel / unmounted component stops polling instead of leaking.
+// A failed poll request (dropped connection, proxy 502 while the engine is
+// busy with a heavy pull) is not an install failure: retry up to
+// MAX_POLL_FAILURES consecutive times, then give up with a clear message.
+const MAX_POLL_FAILURES = 5;
+
 export function pollInstallStatus(appId, alive) {
   return new Promise((resolve, reject) => {
+    let failures = 0;
     const tick = async () => {
       if (!alive.current) return;
       try {
         const status = await getInstallStatus(appId);
         if (!alive.current) return;
+        failures = 0;
         if (status.status === 'installed') { resolve(status); return; }
         if (status.status === 'failed') { reject(new Error(status.error || 'install failed')); return; }
         setTimeout(tick, POLL_INTERVAL_MS);
       } catch (e) {
-        reject(e);
+        if (!alive.current) return;
+        failures += 1;
+        if (failures >= MAX_POLL_FAILURES) {
+          reject(new Error(
+            `Lost contact with the workspace while checking install progress (${failures} failed checks in a row: ${e?.message || e}). ` +
+            'The install may still be running in the background.',
+            { cause: e },
+          ));
+          return;
+        }
+        setTimeout(tick, POLL_INTERVAL_MS * failures);
       }
     };
     tick();
