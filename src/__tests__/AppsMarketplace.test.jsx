@@ -657,4 +657,25 @@ describe('pollInstallStatus transient failures', () => {
     await assertion;
     expect(getInstallStatus).toHaveBeenCalledTimes(5);
   });
+
+  it('does not retry a definitive 4xx answer', async () => {
+    const err = Object.assign(new Error('git not installed'), { status: 404 });
+    getInstallStatus.mockRejectedValue(err);
+    const p = pollInstallStatus('git', { current: true });
+    const assertion = expect(p).rejects.toBe(err);
+    await vi.advanceTimersByTimeAsync(60000);
+    await assertion;
+    expect(getInstallStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops retrying once the WebSocket confirmed the outcome', async () => {
+    getInstallStatus.mockRejectedValue(Object.assign(new Error('502'), { status: 502 }));
+    const settled = { current: new Map() };
+    const p = pollInstallStatus('git', { current: true }, settled);
+    await vi.advanceTimersByTimeAsync(2500);
+    settled.current.set('git', { status: 'installed' });
+    await vi.advanceTimersByTimeAsync(60000);
+    await expect(p).resolves.toMatchObject({ status: 'installed' });
+    expect(getInstallStatus.mock.calls.length).toBeLessThan(5);
+  });
 });

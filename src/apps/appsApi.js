@@ -9,7 +9,9 @@ async function json(res) {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg = body?.error || `${res.status} ${res.statusText}`;
-    throw new Error(msg);
+    const err = new Error(msg);
+    err.status = res.status; // lets callers tell a definitive 4xx from a transient 5xx
+    throw err;
   }
   return body;
 }

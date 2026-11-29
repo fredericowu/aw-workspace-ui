@@ -113,11 +113,27 @@ function describeActionError(action, appName, e) {
 // MAX_POLL_FAILURES consecutive times, then give up with a clear message.
 const MAX_POLL_FAILURES = 5;
 
-export function pollInstallStatus(appId, alive) {
+// An HTTP answer that is definitive (e.g. 404 "not installed") is not a
+// transient failure: only network errors (no status), 5xx, 408 and 429 retry.
+function isTransientPollError(e) {
+  const st = e?.status;
+  return st == null || st >= 500 || st === 408 || st === 429;
+}
+
+// `settled` (optional ref to a Map app_id -> {status, error}) carries a
+// terminal outcome the install-status WebSocket already confirmed, so a poll
+// stuck retrying 502s cannot override it with a late error.
+export function pollInstallStatus(appId, alive, settled) {
   return new Promise((resolve, reject) => {
     let failures = 0;
     const tick = async () => {
       if (!alive.current) return;
+      const ws = settled?.current?.get(appId);
+      if (ws) {
+        if (ws.status === 'installed') resolve({ status: 'installed' });
+        else reject(new Error(ws.error || 'install failed'));
+        return;
+      }
       try {
         const status = await getInstallStatus(appId);
         if (!alive.current) return;
@@ -127,6 +143,7 @@ export function pollInstallStatus(appId, alive) {
         setTimeout(tick, POLL_INTERVAL_MS);
       } catch (e) {
         if (!alive.current) return;
+        if (!isTransientPollError(e)) { reject(e); return; }
         failures += 1;
         if (failures >= MAX_POLL_FAILURES) {
           reject(new Error(
@@ -209,6 +226,7 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
   // tick. `notified` dedupes onInstalled — a job can be reported once by the
   // WS and once by doInstall()'s own poll fallback if both are racing.
   const notified = useRef(new Set());
+  const settled = useRef(new Map()); // app_id -> terminal WS outcome
   useEffect(() => {
     if (!catalog) return;
     // Reconnect/backoff/close-code handling all live in the shared aw-ws/1
@@ -221,9 +239,11 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
         const app = (catalog.apps || []).find((a) => a.id === app_id);
         if (!app) return;
         if (status === 'installing') {
+          settled.current.delete(app_id);
           setBusy((b) => ({ ...b, [app_id]: true }));
           return;
         }
+        settled.current.set(app_id, { status, error: jobError });
         setBusy((b) => ({ ...b, [app_id]: false }));
         if (status === 'installed' && !notified.current.has(app_id)) {
           notified.current.add(app_id);
@@ -250,7 +270,7 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
         .then((status) => {
           if (!alive.current || status.status !== 'installing' || busy[app.id]) return;
           setBusy((b) => ({ ...b, [app.id]: true }));
-          pollInstallStatus(app.id, alive)
+          pollInstallStatus(app.id, alive, settled)
             .then(() => { if (alive.current && !notified.current.has(app.id)) { notified.current.add(app.id); onInstalled?.(app); } })
             .catch((e) => { if (alive.current) setError(describeActionError('Install', app.name, e)); })
             .finally(() => { if (alive.current) setBusy((b) => ({ ...b, [app.id]: false })); });
@@ -263,6 +283,7 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
   const doInstall = async (app) => {
     if (busy[app.id]) return;
     notified.current.delete(app.id);
+    settled.current.delete(app.id);
     setBusy((b) => ({ ...b, [app.id]: true }));
     setError(null);
     try {
@@ -283,7 +304,7 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
         // poll rather than assuming nothing started server-side.
         if (!isDroppedConnectionError(e)) throw e;
       }
-      await pollInstallStatus(app.id, alive);
+      await pollInstallStatus(app.id, alive, settled);
       if (alive.current && !notified.current.has(app.id)) {
         notified.current.add(app.id);
         onInstalled?.(app);
@@ -301,6 +322,7 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
   const doUpdate = async (app) => {
     if (busy[app.id]) return;
     notified.current.delete(app.id);
+    settled.current.delete(app.id);
     setBusy((b) => ({ ...b, [app.id]: true }));
     setError(null);
     try {
@@ -311,7 +333,7 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
         // server-side even though this response never made it back.
         if (!isDroppedConnectionError(e)) throw e;
       }
-      await pollInstallStatus(app.id, alive);
+      await pollInstallStatus(app.id, alive, settled);
       if (alive.current && !notified.current.has(app.id)) {
         notified.current.add(app.id);
         onInstalled?.(app);
