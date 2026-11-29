@@ -9,12 +9,27 @@ import AppIcon from './AppIcon';
 import { wsUrl, notifyWsAuthFailed } from '../auth';
 import { createSharedSocket } from '../hooks/useSharedSocket';
 import { fetchCatalog, installApp, updateApp, getInstallStatus } from '../apps/appsApi';
+import { fetchEnginePreflight, requestEngineReclaim } from '../lib/aboutApi';
 import { semverGt } from '../apps/semver';
 import { readCachedCatalog, writeCachedCatalog } from '../apps/appsCache';
 
 const POLL_INTERVAL_MS = 2000;
 
 const RESOURCE_LABEL = { low: 'Low', medium: 'Med', high: 'High' };
+
+// The catalog carries no tier marker today, so every install is checked when the desktop bridge answers (an app that
+// says it is not a container app is skipped). Cloud and BYOD have no bridge: fetchEnginePreflight() is null there.
+const needsStorageCheck = (app) => app?.tier !== 'inprocess';
+
+// Plain-language copy only: no engine, image or container wording outside Settings > About.
+const GATE_COPY = {
+  title: "Can't install yet",
+  free: 'Free up space',
+  freeing: 'Freeing up space...',
+  retry: 'Try again',
+  close: 'Close',
+  freeFailed: "Couldn't free up space. Try again, or copy details for support.",
+};
 
 function installedAppId(app) {
   return app?.slug || app?.id || app?.app_id;
@@ -118,6 +133,8 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
   // and overwrites both state and cache once the real response lands.
   const [catalog, setCatalog] = useState(() => readCachedCatalog());
   const [error, setError] = useState(null);
+  // Install readiness gate: { app, result, working, note } while the desktop's preflight is refusing an install.
+  const [gate, setGate] = useState(null);
   const [busy, setBusy] = useState({}); // slug -> true while installing
   const [query, setQuery] = useState('');
   // Pre-selects a catalog app's detail view — e.g. the "More" button on an
@@ -125,12 +142,23 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
   const [selectedApp, setSelectedApp] = useState(initialAppId);
   const alive = useRef(true);
   const errorDialogRef = useRef(null);
+  const gateDialogRef = useRef(null);
 
-  useEffect(() => () => { alive.current = false; }, []);
+  // Set true on setup too: Strict Mode runs setup, cleanup, setup, and the cleanup alone would leave it false.
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   useEffect(() => {
     if (error) errorDialogRef.current?.focus();
   }, [error]);
+
+  // The readiness gate is modal: move focus in when it opens, give it back when it closes.
+  const gateOpen = !!gate;
+  useEffect(() => {
+    if (!gateOpen) return undefined;
+    const before = document.activeElement;
+    gateDialogRef.current?.focus();
+    return () => { if (before && before.isConnected && typeof before.focus === 'function') before.focus(); };
+  }, [gateOpen]);
 
   useEffect(() => {
     let mounted = true;
@@ -220,6 +248,13 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
     setBusy((b) => ({ ...b, [app.id]: true }));
     setError(null);
     try {
+      if (needsStorageCheck(app)) {
+        const pre = await fetchEnginePreflight();
+        if (pre && !pre.ok) {
+          if (alive.current) setGate({ app, result: pre, working: false, note: null });
+          return;
+        }
+      }
       try {
         await installApp({ repo: app.repo, ref: app.ref, app_id: app.id });
       } catch (e) {
@@ -293,6 +328,32 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
   const detailApp = selectedApp ? allApps.find((a) => a.id === selectedApp) : null;
 
   const dismissError = () => setError(null);
+
+  const closeGate = () => setGate(null);
+  const freeUpSpace = async () => {
+    if (!gate || gate.working) return;
+    const { app } = gate;
+    setGate((g) => ({ ...g, working: true, note: null }));
+    const r = await requestEngineReclaim();
+    if (!alive.current) return;
+    if (r.status === 200 && r.body?.ok) {
+      const pre = await fetchEnginePreflight();
+      if (!alive.current) return;
+      if (!pre || pre.ok) {
+        setGate(null);
+        doInstall(app); // space is back: carry on with the install the user asked for
+      } else {
+        setGate({ app, result: pre, working: false, note: r.body.message || null });
+      }
+    } else {
+      setGate((g) => ({ ...g, working: false, note: r.body?.message || GATE_COPY.freeFailed }));
+    }
+  };
+  const retryGate = () => {
+    const app = gate?.app;
+    setGate(null);
+    if (app) doInstall(app);
+  };
 
   const installButton = (app, { detail = false } = {}) => {
     const isInstalled = installed.has(app.id);
@@ -465,6 +526,51 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
           </>
         )}
       </div>
+      {gate && (
+        <div className="appmkt-error-overlay" onClick={(e) => { e.stopPropagation(); if (!gate.working) closeGate(); }}>
+          <div
+            className="appmkt-error-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="appmkt-gate-title"
+            aria-describedby="appmkt-gate-msg"
+            tabIndex={-1}
+            ref={gateDialogRef}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && !gate.working) { closeGate(); return; }
+              if (e.key !== 'Tab') return;
+              // Keep Tab inside the dialog.
+              const items = [...e.currentTarget.querySelectorAll('button:not([disabled])')];
+              if (!items.length) { e.preventDefault(); e.currentTarget.focus(); return; }
+              const first = items[0];
+              const last = items[items.length - 1];
+              const at = document.activeElement;
+              if (e.shiftKey && (at === first || at === e.currentTarget)) { e.preventDefault(); last.focus(); }
+              else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+            }}
+            data-testid="appmkt-gate-modal"
+          >
+            <div className="appmkt-error-head">
+              <h4 id="appmkt-gate-title">{GATE_COPY.title}</h4>
+            </div>
+            <p className="appmkt-error" id="appmkt-gate-msg" data-testid="appmkt-gate-message">{gate.result.message}</p>
+            {gate.note && <p className="appmkt-error-hint" data-testid="appmkt-gate-note">{gate.note}</p>}
+            {gate.result.action && gate.result.action.kind !== 'free_up_space' && gate.result.action.kind !== 'retry' && (
+              <p className="appmkt-error-hint" data-testid="appmkt-gate-action">{gate.result.action.label}</p>
+            )}
+            <div className="appmkt-error-actions">
+              {gate.result.action?.kind === 'free_up_space' && (
+                <button type="button" className="appmkt-error-ok" onClick={freeUpSpace} disabled={gate.working} data-testid="appmkt-gate-free">
+                  {gate.working ? GATE_COPY.freeing : (gate.result.action.label || GATE_COPY.free)}
+                </button>
+              )}
+              <button type="button" className="appmkt-error-ok" onClick={retryGate} disabled={gate.working} data-testid="appmkt-gate-retry">{GATE_COPY.retry}</button>
+              <button type="button" className="appmkt-error-ok" onClick={closeGate} disabled={gate.working} data-testid="appmkt-gate-close">{GATE_COPY.close}</button>
+            </div>
+          </div>
+        </div>
+      )}
       {error && (
         <div
           className="appmkt-error-overlay"

@@ -58,3 +58,41 @@ describe('AboutTab', () => {
     expect(renderFact({ state: 'ok', value: 3 }, (v) => `${v}!`)).toBe('3!');
   });
 });
+
+describe('AboutTab engine rows (desktop bridge)', () => {
+  const bridge = (engine) => ({
+    kind: 'aw-desktop', app_version: '0.1.20', build: {}, workspace: {}, vm: { state: 'ok', cpus: 2, memory_mib: 4096, disk_gib: 80 }, host: {}, engine,
+  });
+  const withBridge = (body) => {
+    apiFetch.mockImplementation(async (url) => (url === '/api/about' ? json({ version: { core: '1.0.0' } }) : json({ version: '1.0.0' })));
+    global.fetch = vi.fn(async () => json(body));
+  };
+  const GiB = 1024 ** 3;
+
+  it('shows the engine, how it was selected, storage and the floor with its source', async () => {
+    withBridge(bridge({
+      kind: 'bundled', selection_source: 'bundled', version: '6.0.2', api_version: '6.0.2', rootless: true,
+      storage: { state: 'ok', total_bytes: 40 * GiB, free_bytes: 4 * GiB, reclaimable_bytes: 20 * GiB },
+      floor_bytes: 500 * GiB, floor_source: 'override',
+    }));
+    render(<AboutTab />);
+    await waitFor(() => expect(screen.getByText('bundled, version 6.0.2, API 6.0.2, rootless')).toBeTruthy());
+    expect(screen.getByText('4.0 GiB free of 40.0 GiB, up to 20.0 GiB can be freed')).toBeTruthy();
+    expect(screen.getByText('500.0 GiB (override)')).toBeTruthy();
+    expect(screen.getByText('Engine selection').parentElement.textContent).toContain('bundled');
+  });
+
+  it('unknown storage and a missing engine block degrade without guessing', async () => {
+    withBridge(bridge({ kind: 'bundled', selection_source: 'bundled', version: null, api_version: null, rootless: null, storage: { state: 'unknown' }, floor_bytes: 10 * GiB, floor_source: 'default' }));
+    render(<AboutTab />);
+    await waitFor(() => expect(screen.getByText('10.0 GiB (default)')).toBeTruthy());
+    expect(screen.getByText('Unknown')).toBeTruthy();
+  });
+
+  it('an older desktop without the block shows no engine rows', async () => {
+    withBridge(bridge(undefined));
+    render(<AboutTab />);
+    await waitFor(() => expect(screen.getByText('AW Desktop app')).toBeTruthy());
+    expect(screen.queryByText('Engine in use')).toBeNull();
+  });
+});

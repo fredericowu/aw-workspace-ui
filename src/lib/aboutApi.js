@@ -59,6 +59,40 @@ export async function requestDesktopUpgrade() {
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
+const BRIDGE_ERROR_MESSAGE = "We couldn't check this workspace's storage just now. Try again.";
+
+/** Install readiness on the desktop's own workspace storage. `null` = no bridge (cloud, BYOD, an older desktop):
+ *  callers must then behave exactly as before. Anything else is `{ ok, code?, message?, action? }`. */
+export async function fetchEnginePreflight() {
+  try {
+    const res = await fetch('/desktop/v1/engine/preflight', { credentials: 'omit' });
+    const type = res.headers.get('content-type') || '';
+    if (!type.includes('application/json')) return null;
+    // The bridge answered but its handler failed: readiness is unknown, so the install must stay blocked and retryable.
+    // (An absent route, 404/405, is "no bridge" and keeps the old behaviour.)
+    if (res.status >= 500) return { ok: false, code: 'bridge_error', message: BRIDGE_ERROR_MESSAGE, action: { kind: 'retry', label: 'Try again' } };
+    if (!res.ok) return null;
+    const body = await res.json();
+    return body && typeof body.ok === 'boolean' ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+/** User-initiated Free up space. Resolves `{ status, body }`; never throws on an HTTP status. */
+export async function requestEngineReclaim() {
+  try {
+    const res = await fetch('/desktop/v1/engine/reclaim', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    return { status: res.status, body: await res.json().catch(() => ({})) };
+  } catch {
+    return { status: 0, body: {} };
+  }
+}
+
 export function cloudSlug() {
   return isWorkspaceSpa() ? workspaceSlug() : null;
 }

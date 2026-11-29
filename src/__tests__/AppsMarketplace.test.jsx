@@ -1,3 +1,4 @@
+import React from 'react';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -8,6 +9,8 @@ vi.mock('../apps/appsApi', () => ({
   getInstallStatus: vi.fn(),
 }));
 import { fetchCatalog, installApp, updateApp, getInstallStatus } from '../apps/appsApi';
+vi.mock('../lib/aboutApi', () => ({ fetchEnginePreflight: vi.fn(), requestEngineReclaim: vi.fn() }));
+import { fetchEnginePreflight, requestEngineReclaim } from '../lib/aboutApi';
 import AppsMarketplace from '../components/AppsMarketplace';
 
 // Minimal fake WebSocket — jsdom doesn't implement a real one, and the
@@ -51,6 +54,7 @@ describe('AppsMarketplace', () => {
     // default: no background install already in flight for any app (the
     // reload-mid-install resume effect probes every non-installed app).
     getInstallStatus.mockRejectedValue(new Error('no such job'));
+    fetchEnginePreflight.mockResolvedValue(null); // no desktop bridge unless a test says otherwise
   });
 
   it('lists catalog apps, installs one via the async flow, and polls to completion', async () => {
@@ -473,5 +477,140 @@ describe('AppsMarketplace', () => {
     fireEvent.click(screen.getByText('Git + GitHub CLI'));
     expect(screen.getByRole('button', { name: 'Uninstall Git + GitHub CLI' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Install' })).not.toBeInTheDocument();
+  });
+});
+
+describe('AppsMarketplace install readiness (desktop bridge)', () => {
+  const LOW = {
+    ok: false, code: 'engine_low_space',
+    message: 'This workspace has 4 GB of storage left and apps need at least 10 GB to install safely. Free up space, then try again.',
+    action: { kind: 'free_up_space', label: 'Free up space' },
+  };
+  const open = async () => {
+    fetchCatalog.mockResolvedValue(CATALOG);
+    installApp.mockResolvedValue({ app_id: 'git', status: 'installing' });
+    getInstallStatus.mockRejectedValueOnce(new Error('no job')).mockRejectedValueOnce(new Error('no job'));
+    render(<AppsMarketplace installedApps={[]} onInstalled={vi.fn()} onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText('Git + GitHub CLI')).toBeTruthy());
+    fireEvent.click(screen.getAllByRole('button', { name: /^install/i })[0]);
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    FakeWebSocket.instances = [];
+    getInstallStatus.mockRejectedValue(new Error('no such job'));
+    fetchEnginePreflight.mockResolvedValue(null);
+  });
+
+  it('a failing preflight shows its message and the Free up space action INSTEAD of starting the install', async () => {
+    fetchEnginePreflight.mockResolvedValue(LOW);
+    await open();
+    await waitFor(() => expect(screen.getByTestId('appmkt-gate-message').textContent).toBe(LOW.message));
+    expect(screen.getByTestId('appmkt-gate-free').textContent).toBe('Free up space');
+    expect(installApp).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toMatch(/podman|\bVM\b|container|\bengine\b|image/i);
+  });
+
+  it('no bridge (null) means the install starts exactly as before', async () => {
+    fetchEnginePreflight.mockResolvedValue(null);
+    await open();
+    await waitFor(() => expect(installApp).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('appmkt-gate-modal')).toBeNull();
+  });
+
+  it('a passing preflight installs normally', async () => {
+    fetchEnginePreflight.mockResolvedValue({ ok: true });
+    await open();
+    await waitFor(() => expect(installApp).toHaveBeenCalledTimes(1));
+  });
+
+  it('Free up space reclaims, re-checks, and then continues the install the user asked for', async () => {
+    fetchEnginePreflight.mockResolvedValueOnce(LOW).mockResolvedValueOnce({ ok: true }).mockResolvedValue({ ok: true });
+    requestEngineReclaim.mockResolvedValue({ status: 200, body: { ok: true, freed_bytes: 18e9, message: 'Freed up 17 GB.' } });
+    await open();
+    fireEvent.click(await screen.findByTestId('appmkt-gate-free'));
+    await waitFor(() => expect(requestEngineReclaim).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(installApp).toHaveBeenCalledTimes(1));
+    expect(installApp.mock.calls[0][0]).toMatchObject({ app_id: 'git' });
+    expect(screen.queryByTestId('appmkt-gate-modal')).toBeNull();
+  });
+
+  it('still low after freeing keeps the gate with the new message and does not install', async () => {
+    fetchEnginePreflight.mockResolvedValue(LOW);
+    requestEngineReclaim.mockResolvedValue({ status: 200, body: { ok: true, message: 'Freed up space.' } });
+    await open();
+    fireEvent.click(await screen.findByTestId('appmkt-gate-free'));
+    await waitFor(() => expect(screen.getByTestId('appmkt-gate-note').textContent).toBe('Freed up space.'));
+    expect(installApp).not.toHaveBeenCalled();
+    expect(screen.getByTestId('appmkt-gate-free')).toBeTruthy();
+  });
+
+  it('Try again stays next to Free up space, so a recheck works after space was freed elsewhere', async () => {
+    fetchEnginePreflight.mockResolvedValueOnce(LOW).mockResolvedValue({ ok: true });
+    await open();
+    await screen.findByTestId('appmkt-gate-free');
+    fireEvent.click(screen.getByTestId('appmkt-gate-retry'));
+    await waitFor(() => expect(installApp).toHaveBeenCalledTimes(1));
+  });
+
+  it('a bridge failure keeps the install blocked with a retryable gate', async () => {
+    fetchEnginePreflight.mockResolvedValueOnce({ ok: false, code: 'bridge_error', message: 'We could not check. Try again.', action: { kind: 'retry', label: 'Try again' } }).mockResolvedValue({ ok: true });
+    await open();
+    await screen.findByTestId('appmkt-gate-retry');
+    expect(installApp).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('appmkt-gate-action')).toBeNull();
+    fireEvent.click(screen.getByTestId('appmkt-gate-retry'));
+    await waitFor(() => expect(installApp).toHaveBeenCalledTimes(1));
+  });
+
+  it('focus moves into the gate, Tab stays inside, Escape closes, and focus returns to Install', async () => {
+    fetchEnginePreflight.mockResolvedValue(LOW);
+    fetchCatalog.mockResolvedValue(CATALOG);
+    render(<AppsMarketplace installedApps={[]} onInstalled={vi.fn()} onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText('Git + GitHub CLI')).toBeTruthy());
+    const install = screen.getAllByRole('button', { name: /^install/i })[0];
+    install.focus();
+    fireEvent.click(install);
+    const modal = await screen.findByTestId('appmkt-gate-modal');
+    await waitFor(() => expect(document.activeElement).toBe(modal));
+    const close = screen.getByTestId('appmkt-gate-close');
+    close.focus();
+    const tab = fireEvent.keyDown(close, { key: 'Tab' });
+    expect(tab).toBe(false); // prevented: wrapped to the first button instead of leaving
+    expect(document.activeElement).toBe(screen.getByTestId('appmkt-gate-free'));
+    fireEvent.keyDown(modal, { key: 'Escape' });
+    expect(screen.queryByTestId('appmkt-gate-modal')).toBeNull();
+    expect(document.activeElement).toBe(install);
+  });
+
+  it('works under React Strict Mode (the mount guard survives setup, cleanup, setup)', async () => {
+    fetchEnginePreflight.mockResolvedValue(LOW);
+    fetchCatalog.mockResolvedValue(CATALOG);
+    render(<React.StrictMode><AppsMarketplace installedApps={[]} onInstalled={vi.fn()} onClose={() => {}} /></React.StrictMode>);
+    await waitFor(() => expect(screen.getByText('Git + GitHub CLI')).toBeTruthy());
+    fireEvent.click(screen.getAllByRole('button', { name: /^install/i })[0]);
+    await screen.findByTestId('appmkt-gate-modal');
+  });
+
+  it('a failed reclaim shows plain copy and keeps the action', async () => {
+    fetchEnginePreflight.mockResolvedValue(LOW);
+    requestEngineReclaim.mockResolvedValue({ status: 409, body: { error: 'busy' } });
+    await open();
+    fireEvent.click(await screen.findByTestId('appmkt-gate-free'));
+    await waitFor(() => expect(screen.getByTestId('appmkt-gate-note').textContent).toMatch(/Couldn't free up space/));
+    expect(installApp).not.toHaveBeenCalled();
+  });
+
+  it('a non-space failure shows the corrective action as text and a Try again button that re-checks', async () => {
+    fetchEnginePreflight.mockResolvedValueOnce({
+      ok: false, code: 'engine_pull_failed', message: "Couldn't reach the download service. Check your internet connection, then try again.",
+      action: { kind: 'check_connection', label: 'Try again' },
+    }).mockResolvedValue({ ok: true });
+    await open();
+    await screen.findByTestId('appmkt-gate-retry');
+    expect(screen.queryByTestId('appmkt-gate-free')).toBeNull();
+    fireEvent.click(screen.getByTestId('appmkt-gate-retry'));
+    await waitFor(() => expect(installApp).toHaveBeenCalledTimes(1));
   });
 });
