@@ -584,6 +584,20 @@ describe('AppsMarketplace install readiness (desktop bridge)', () => {
     expect(document.activeElement).toBe(install);
   });
 
+  it('closing the Marketplace while the readiness check is pending never starts the install', async () => {
+    let release;
+    fetchEnginePreflight.mockReturnValue(new Promise((r) => { release = r; }));
+    fetchCatalog.mockResolvedValue(CATALOG);
+    const view = render(<AppsMarketplace installedApps={[]} onInstalled={vi.fn()} onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText('Git + GitHub CLI')).toBeTruthy());
+    fireEvent.click(screen.getAllByRole('button', { name: /^install/i })[0]);
+    await waitFor(() => expect(fetchEnginePreflight).toHaveBeenCalled());
+    view.unmount();
+    release({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(installApp).not.toHaveBeenCalled();
+  });
+
   it('works under React Strict Mode (the mount guard survives setup, cleanup, setup)', async () => {
     fetchEnginePreflight.mockResolvedValue(LOW);
     fetchCatalog.mockResolvedValue(CATALOG);
