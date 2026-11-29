@@ -146,7 +146,9 @@ describe('restoreWindow keeps a per-open URL override', () => {
     act(() => result.current.gens.onApplied({ app_revs: { a: 'r2' }, windows: [win] }));
     act(() => result.current.gens.restoreWindow('appwin:a'));
     expect(result.current.specs['appwin:a'].rev).toBe('r2');
-    expect(result.current.specs['appwin:a'].body.url).toBe('/file.py');
+    // a path-only override is applied as body.path (resolved against the app origin)
+    expect(result.current.specs['appwin:a'].body.path).toBe('/file.py');
+    expect(result.current.specs['appwin:a'].body.url).toBeUndefined();
     // without an override the refreshed manifest body wins
     const plain = { 'appwin:a': spec('a', 'r1', { id: 'a.main', body: { type: 'managed_app', url: '/old' } }) };
     const h2 = renderHook(() => useHarness(plain, []));
