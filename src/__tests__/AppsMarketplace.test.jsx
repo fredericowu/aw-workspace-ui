@@ -202,6 +202,9 @@ describe('AppsMarketplace', () => {
     render(<AppsMarketplace installedApps={[{ slug: 'essentials', version: '0.1.0' }]} onInstalled={onInstalled} onClose={() => {}} />);
     await screen.findByText('Git + GitHub CLI');
 
+    // The socket opens in an effect keyed on the catalog; under CI load the
+    // catalog text can paint before that effect's socket exists.
+    await waitFor(() => expect(FakeWebSocket.instances.length).toBeGreaterThan(0));
     const ws = FakeWebSocket.instances.at(-1);
     expect(ws.url).toContain('/ws/apps/install-status');
 
@@ -222,7 +225,7 @@ describe('AppsMarketplace', () => {
     render(<AppsMarketplace installedApps={[]} onInstalled={vi.fn()} onClose={() => {}} />);
     await screen.findByText('Git + GitHub CLI');
 
-    expect(FakeWebSocket.instances).toHaveLength(1);
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
     const ws = FakeWebSocket.instances.at(-1);
 
     // IdentityGuard closed the socket because this workspace session's
