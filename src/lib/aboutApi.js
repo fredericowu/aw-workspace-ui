@@ -93,6 +93,36 @@ export async function requestEngineReclaim() {
   }
 }
 
+/** Grow-disk picker data and the status of a grow in progress. `null` = no such bridge route (cloud, BYOD, an older
+ *  desktop, Windows): the control then does not render. A fetch that fails while the workspace restarts is `undefined`
+ *  so a poller can tell "no bridge" from "not answering right now". */
+export async function fetchDiskInfo() {
+  try {
+    const res = await fetch('/desktop/v1/engine/disk', { credentials: 'omit' });
+    const type = res.headers.get('content-type') || '';
+    if (res.status >= 500) return undefined; // bridge hiccup, not "no route": keep polling
+    if (!type.includes('application/json') || !res.ok) return null;
+    const body = await res.json();
+    return body && Array.isArray(body.options_gib) ? body : null;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Starts a disk grow. Resolves `{ status, body }`; 202 = running. Never throws on an HTTP status. */
+export async function requestDiskGrow(gib) {
+  try {
+    const res = await fetch('/desktop/v1/engine/disk', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ disk_gib: gib, confirm: true }),
+    });
+    return { status: res.status, body: await res.json().catch(() => ({})) };
+  } catch {
+    return { status: 0, body: {} };
+  }
+}
+
 export function cloudSlug() {
   return isWorkspaceSpa() ? workspaceSlug() : null;
 }
