@@ -1,6 +1,7 @@
 // Settings > About: versions, machine resources, explicit update.
 // Opening the tab issues GETs only; the one POST sits behind a confirm dialog.
 import { useCallback, useEffect, useState } from 'react';
+import GrowDiskControl from './GrowDiskControl';
 import {
   fetchCoreAbout, fetchHealthVersion, probeDesktop, requestDesktopUpgrade,
   cloudSlug, fetchCloudVersions, updateCloudWorkspace, consoleManageUrl,
@@ -96,6 +97,7 @@ export default function AboutTab() {
         {d?.engine && <Row label="Engine selection" scope="desktop">{d.engine.selection_source || 'Unknown'}</Row>}
         {d?.engine && <Row label="Engine storage" scope="desktop">{renderEngineStorage(d.engine.storage)}</Row>}
         {d?.engine && <Row label="Install space floor" scope="desktop">{renderEngineFloor(d.engine)}</Row>}
+        {d?.engine && <GrowDiskControl wrap={(c) => <Row label="Disk size" scope="desktop">{c}</Row>} />}
       </Section>
 
       <Section title="Update">

@@ -96,3 +96,27 @@ describe('AboutTab engine rows (desktop bridge)', () => {
     expect(screen.queryByText('Engine in use')).toBeNull();
   });
 });
+
+describe('AboutTab grow disk row', () => {
+  const setup = (diskRes) => {
+    apiFetch.mockImplementation(async (url) => (url === '/api/about' ? json({ version: { core: '1.0.0' } }) : json({ version: '1.0.0' })));
+    global.fetch = vi.fn(async (url) => (url === '/desktop/v1/engine/disk' ? diskRes : json({
+      kind: 'aw-desktop', app_version: '0.1.23', build: {}, workspace: {}, vm: { state: 'ok', cpus: 2, memory_mib: 4096, disk_gib: 40 }, host: {},
+      engine: { kind: 'bundled', storage: { state: 'ok', total_bytes: 40 * 1024 ** 3, free_bytes: 2 * 1024 ** 3 }, floor_bytes: 10 * 1024 ** 3 },
+    })));
+  };
+  it('shows a Disk size row with Grow disk next to the engine rows when the bridge offers it', async () => {
+    setup(json({ current_gib: 40, options_gib: [80], status: { state: 'idle' } }));
+    render(<AboutTab />);
+    expect(await screen.findByText('Grow disk…')).toBeTruthy();
+    expect(screen.getByText('Disk size')).toBeTruthy();
+    expect(screen.getByText('Engine storage')).toBeTruthy();
+  });
+  it('shows no Disk size row on a desktop without the disk route', async () => {
+    setup(json({ error: 'not_found' }, 404));
+    render(<AboutTab />);
+    await waitFor(() => expect(screen.getByText('Engine storage')).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText('Disk size')).toBeNull();
+  });
+});

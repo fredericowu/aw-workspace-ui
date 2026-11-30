@@ -1,0 +1,96 @@
+// Settings > About > Grow disk (AW Desktop, macOS). Renders nothing when the desktop bridge has no disk route.
+// The only mutating call sits behind an explicit confirmation that the workspace restarts.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { fetchDiskInfo, requestDiskGrow } from '../lib/aboutApi';
+
+const POLL_MS = 3000;
+const PHASE_TEXT = {
+  checking: 'Checking…',
+  stopping: 'Stopping the workspace and resizing the disk…',
+  starting: 'Starting the workspace again…',
+};
+
+export default function GrowDiskControl({ wrap = (c) => c }) {
+  const [info, setInfo] = useState(undefined); // undefined loading, null no bridge, object
+  const [open, setOpen] = useState(false);
+  const [size, setSize] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const alive = useRef(true);
+
+  const load = useCallback(async () => {
+    const next = await fetchDiskInfo();
+    if (alive.current && next !== undefined) setInfo(next);
+    return next;
+  }, []);
+
+  useEffect(() => {
+    alive.current = true;
+    load();
+    return () => { alive.current = false; };
+  }, [load]);
+
+  const running = info?.status?.state === 'running';
+  // While a grow runs the workspace is down for a while: keep asking, tolerate failed polls.
+  useEffect(() => {
+    if (!running) return undefined;
+    const t = setInterval(load, POLL_MS);
+    return () => clearInterval(t);
+  }, [running, load]);
+
+  if (!info) return null;
+  const st = info.status || { state: 'idle' };
+  const options = info.options_gib || [];
+
+  const start = async () => {
+    setBusy(true);
+    setError('');
+    const r = await requestDiskGrow(size);
+    setBusy(false);
+    if (r.status === 202) {
+      setOpen(false);
+      setInfo({ ...info, status: { state: 'running', phase: 'checking', target_gib: size } });
+      return;
+    }
+    setError(r.body?.message || (r.status ? `HTTP ${r.status}` : 'AW Desktop did not answer. Nothing was changed.'));
+  };
+
+  if (running) {
+    return wrap(
+      <div className="text-sm" role="status" data-testid="grow-disk-progress">
+        Growing the disk to {st.target_gib} GiB. {PHASE_TEXT[st.phase] || 'Working…'} This takes 1 to 3 minutes and the workspace page may reconnect.
+      </div>,
+    );
+  }
+
+  return wrap(
+    <div className="text-sm" data-testid="grow-disk">
+      {st.state === 'done' && <p role="status">{st.message || `The disk is now ${st.target_gib} GiB.`} Reopen this tab to see the new size.</p>}
+      {st.state === 'failed' && <p role="alert">Could not grow the disk: {st.message}</p>}
+      {options.length === 0 ? (
+        <p className="opacity-70">No larger size fits in the free space on this computer.</p>
+      ) : (
+        <button className="mt-1 px-3 py-1 rounded border" onClick={() => { setSize(options[0]); setError(''); setOpen(true); }}>Grow disk…</button>
+      )}
+      {open && options.length > 0 && (
+        <div role="dialog" aria-label="Confirm grow disk" className="mt-2 p-3 border rounded text-left">
+          <label className="block">
+            New disk size{' '}
+            <select value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label="New disk size">
+              {options.map((g) => <option key={g} value={g}>{g} GiB</option>)}
+            </select>
+          </label>
+          <p className="mt-2">
+            Now {info.current_gib} GiB. The workspace restarts: terminals and running agent sessions are interrupted and
+            the page is unavailable for about 1 to 3 minutes. Your data is kept. A disk cannot be made smaller later.
+          </p>
+          {error && <p role="alert" className="mt-2">{error}</p>}
+          <button className="mt-2 mr-2 px-3 py-1 rounded border" disabled={busy} onClick={start}>
+            {busy ? 'Starting…' : `Grow to ${size} GiB and restart workspace`}
+          </button>
+          <button className="mt-2 px-3 py-1 rounded border" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+        </div>
+      )}
+    </div>,
+  );
+}
