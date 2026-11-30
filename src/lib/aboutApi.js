@@ -100,6 +100,7 @@ export async function fetchDiskInfo() {
   try {
     const res = await fetch('/desktop/v1/engine/disk', { credentials: 'omit' });
     const type = res.headers.get('content-type') || '';
+    if (res.status >= 500) return undefined; // bridge hiccup, not "no route": keep polling
     if (!type.includes('application/json') || !res.ok) return null;
     const body = await res.json();
     return body && Array.isArray(body.options_gib) ? body : null;

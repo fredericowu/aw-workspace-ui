@@ -16,6 +16,7 @@ export default function GrowDiskControl({ wrap = (c) => c }) {
   const [size, setSize] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [unsure, setUnsure] = useState(false); // POST response lost: outcome unknown until the status is read
   const alive = useRef(true);
 
   const load = useCallback(async () => {
@@ -46,13 +47,32 @@ export default function GrowDiskControl({ wrap = (c) => c }) {
     setBusy(true);
     setError('');
     const r = await requestDiskGrow(size);
+    if (r.status === 0) {
+      // The response was lost; Desktop may already have started. Ask it before saying anything.
+      const now = await fetchDiskInfo();
+      setBusy(false);
+      if (!alive.current) return;
+      if (now?.status?.state === 'running') {
+        setOpen(false);
+        setInfo(now);
+        return;
+      }
+      if (now) {
+        setInfo(now);
+        setError('AW Desktop did not answer, but it reports no grow in progress. Nothing was changed.');
+      } else {
+        setUnsure(true);
+        setError('AW Desktop did not answer, so it is unknown whether the grow started. Reopen this tab to check before trying again.');
+      }
+      return;
+    }
     setBusy(false);
     if (r.status === 202) {
       setOpen(false);
       setInfo({ ...info, status: { state: 'running', phase: 'checking', target_gib: size } });
       return;
     }
-    setError(r.body?.message || (r.status ? `HTTP ${r.status}` : 'AW Desktop did not answer. Nothing was changed.'));
+    setError(r.body?.message || `HTTP ${r.status}`);
   };
 
   if (running) {
@@ -85,7 +105,7 @@ export default function GrowDiskControl({ wrap = (c) => c }) {
             the page is unavailable for about 1 to 3 minutes. Your data is kept. A disk cannot be made smaller later.
           </p>
           {error && <p role="alert" className="mt-2">{error}</p>}
-          <button className="mt-2 mr-2 px-3 py-1 rounded border" disabled={busy} onClick={start}>
+          <button className="mt-2 mr-2 px-3 py-1 rounded border" disabled={busy || unsure} onClick={start}>
             {busy ? 'Starting…' : `Grow to ${size} GiB and restart workspace`}
           </button>
           <button className="mt-2 px-3 py-1 rounded border" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>

@@ -86,12 +86,56 @@ describe('GrowDiskControl', () => {
     expect(screen.queryByTestId('grow-disk-progress')).toBeNull();
   });
 
-  it('an unreachable desktop says nothing was changed', async () => {
+  it('a lost POST response is reconciled with the status endpoint: grow running', async () => {
+    let posted = false;
+    global.fetch.mockImplementation(async (_u, o) => {
+      if (o?.method === 'POST') { posted = true; throw new TypeError('x'); }
+      return res(posted ? info({ status: { state: 'running', phase: 'stopping', target_gib: 80 } }) : info());
+    });
+    render(<GrowDiskControl />);
+    fireEvent.click(await screen.findByText('Grow disk…'));
+    fireEvent.click(screen.getByText('Grow to 80 GiB and restart workspace'));
+    expect(await screen.findByTestId('grow-disk-progress')).toBeTruthy();
+  });
+
+  it('a lost POST response with idle status says nothing was changed', async () => {
     global.fetch.mockImplementation(async (_u, o) => { if (o?.method === 'POST') throw new TypeError('x'); return res(info()); });
     render(<GrowDiskControl />);
     fireEvent.click(await screen.findByText('Grow disk…'));
     fireEvent.click(screen.getByText('Grow to 80 GiB and restart workspace'));
     expect((await screen.findByRole('alert')).textContent).toMatch(/Nothing was changed/);
+  });
+
+  it('a lost POST response and an unreachable status is unknown: no claim, no second confirm', async () => {
+    let posted = false;
+    global.fetch.mockImplementation(async (_u, o) => {
+      if (o?.method === 'POST') { posted = true; throw new TypeError('x'); }
+      if (posted) throw new TypeError('down');
+      return res(info());
+    });
+    render(<GrowDiskControl />);
+    fireEvent.click(await screen.findByText('Grow disk…'));
+    fireEvent.click(screen.getByText('Grow to 80 GiB and restart workspace'));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/unknown whether the grow started/);
+    expect(alert.textContent).not.toMatch(/Nothing was changed/);
+    expect(screen.getByText('Grow to 80 GiB and restart workspace').disabled).toBe(true);
+  });
+
+  it('keeps polling through an HTTP 500 and then shows done', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const seq = [
+      res(info({ status: { state: 'running', phase: 'stopping', target_gib: 80 } })),
+      res({ error: 'boom' }, { status: 500 }),
+      res(info({ status: { state: 'done', target_gib: 80, message: 'The disk is now 80 GiB.' }, options_gib: [120] })),
+    ];
+    global.fetch.mockImplementation(async () => seq.shift() ?? res(info()));
+    render(<GrowDiskControl />);
+    expect(await screen.findByTestId('grow-disk-progress')).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    expect(screen.getByTestId('grow-disk-progress')).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    expect((await screen.findByRole('status')).textContent).toMatch(/The disk is now 80 GiB/);
   });
 
   it('polls while running, survives a failed poll, and shows done', async () => {
