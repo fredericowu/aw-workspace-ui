@@ -199,7 +199,9 @@ export default function App() {
   // Mounted only here (not at the root) so it starts when the user signs in,
   // including a sign-in that flips authState in place.
   if (isMobile) {
-    return <><MobileApp /><BootStatusChip /></>;
+    // TopNotifications is what displays the boot-failed aw-notification, so
+    // mobile needs it too (it is otherwise only mounted in AuthenticatedApp).
+    return <><MobileApp /><TopNotifications /><BootStatusChip /></>;
   }
 
   return <><AuthenticatedApp /><BootStatusChip /></>;

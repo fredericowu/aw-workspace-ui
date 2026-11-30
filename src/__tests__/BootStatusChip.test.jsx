@@ -9,6 +9,7 @@ vi.mock('../hooks/useSharedSocket', () => ({
 }));
 
 import BootStatusChip from '../components/BootStatusChip';
+import TopNotifications from '../components/TopNotifications';
 
 const ok = (b) => ({ ok: true, status: 200, json: async () => b });
 const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
@@ -94,5 +95,13 @@ describe('BootStatusChip', () => {
     const calls = h.apiFetch.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
     expect(h.apiFetch.mock.calls.length).toBe(calls);
+  });
+
+  it('shows the failure as a visible, closable notification when TopNotifications is mounted (mobile + desktop)', async () => {
+    h.apiFetch.mockResolvedValue(ok({ phase: 'failed', total: 3, loaded: 1 }));
+    render(<><TopNotifications /><BootStatusChip /></>);
+    await flush();
+    expect(screen.getByText(/failed to set up/)).toBeTruthy();
+    expect(screen.queryByTestId('boot-status-chip')).toBeNull();
   });
 });
