@@ -35,7 +35,7 @@ describe('BootStatusChip', () => {
     expect(screen.queryByTestId('boot-status-chip')).toBeNull();
   });
 
-  it('is invisible when idle, unauthorised or on an older core, and shows a notice on failure', async () => {
+  it('is invisible when idle, unauthorised or on an older core, and reports failure once via the notification system', async () => {
     h.apiFetch.mockResolvedValue({ ok: false, status: 401, json: async () => ({}) });
     const { unmount } = render(<BootStatusChip />);
     await flush();
@@ -44,9 +44,16 @@ describe('BootStatusChip', () => {
     unmount();
 
     h.apiFetch.mockResolvedValue(ok({ phase: 'failed', total: 3, loaded: 1 }));
+    const seen = [];
+    const on = (e) => seen.push(e.detail);
+    window.addEventListener('aw-notification', on);
     render(<BootStatusChip />);
     await flush();
-    expect(screen.getByTestId('boot-status-chip').textContent).toMatch(/failed/);
+    act(() => h.socket.onFrame({ type: 'boot_progress', phase: 'failed', total: 3, loaded: 1 }));
+    window.removeEventListener('aw-notification', on);
+    expect(screen.queryByTestId('boot-status-chip')).toBeNull(); // no sticky chip
+    expect(seen).toHaveLength(1); // once, not per frame
+    expect(seen[0]).toMatchObject({ level: 'error', message: expect.stringMatching(/failed to set up/) });
   });
 
   it('keeps polling after a failed poll and ignores a stale poll after a terminal frame', async () => {
