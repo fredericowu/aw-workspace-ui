@@ -25,10 +25,18 @@ describe('General/TCP Proxy save keeps the stored document unwrapped', () => {
     kv();
   });
 
+  it('monolith doc that happens to contain key/value fields is not unwrapped', async () => {
+    const { unwrapAwConfig } = await import('../hooks/useComponentStatus');
+    const doc = { key: 'aw', value: { tz: 'UTC' }, components: { web: {} }, public_url: 'x' };
+    expect(unwrapAwConfig(doc)).toBe(doc);
+  });
+
   it('saves twice without nesting the envelope or dropping other keys', async () => {
     for (let i = 0; i < 2; i++) {
       const { unmount } = render(<TcpProxyTab />);
       await screen.findByText('TCP Proxy');
+      const port = screen.getAllByRole('spinbutton')[1];
+      fireEvent.change(port, { target: { value: String(20 + i) } });
       fireEvent.click(screen.getByText('Save'));
       await waitFor(() => expect(screen.getByText(/^Saved/)).toBeTruthy());
       unmount();
@@ -36,6 +44,7 @@ describe('General/TCP Proxy save keeps the stored document unwrapped', () => {
       expect(row.value).toBeUndefined();
       expect(row.components).toEqual({ web: { port: 1 } });
       expect(row.tcp_proxies).toHaveLength(1);
+      expect(row.tcp_proxies[0].dst_port).toBe(20 + i);
     }
   });
 });
