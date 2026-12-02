@@ -185,7 +185,7 @@ export async function restartComponent(key) {
 // Monolith-style hosts return the bare document. Unwrap the envelope so callers
 // never edit (and re-save) it as if it were the config.
 export function unwrapAwConfig(body) {
-  if (body && typeof body === 'object' && body.key === 'aw' && 'value' in body) {
+  if (body && typeof body === 'object' && body.key === 'aw' && Object.hasOwn(body, 'value') && Object.keys(body).length === 2) {
     return body.value && typeof body.value === 'object' ? body.value : {};
   }
   return body;
@@ -204,7 +204,7 @@ export async function saveAwConfig(data) {
   });
   const body = await res.json();
   // KV envelope has no `success`; map an accepted write to success:true.
-  if (body && body.key === 'aw' && 'value' in body) {
+  if (body && body.key === 'aw' && Object.hasOwn(body, 'value') && Object.hasOwn(body, 'schema')) {
     return { success: res.ok !== false, value: body.value };
   }
   return body;
