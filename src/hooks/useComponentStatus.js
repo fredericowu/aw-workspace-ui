@@ -180,9 +180,20 @@ export async function restartComponent(key) {
   return res.json();
 }
 
+// Workspace hosts serve /api/settings/aw from the generic settings KV, which
+// wraps the stored document: GET -> {key, value}, PUT -> {key, value, schema}.
+// Monolith-style hosts return the bare document. Unwrap the envelope so callers
+// never edit (and re-save) it as if it were the config.
+export function unwrapAwConfig(body) {
+  if (body && typeof body === 'object' && body.key === 'aw' && 'value' in body) {
+    return body.value && typeof body.value === 'object' ? body.value : {};
+  }
+  return body;
+}
+
 export async function getAwConfig() {
   const res = await apiFetch(`${API_BASE}/api/settings/aw`);
-  return res.json();
+  return unwrapAwConfig(await res.json());
 }
 
 export async function saveAwConfig(data) {
@@ -191,7 +202,12 @@ export async function saveAwConfig(data) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  return res.json();
+  const body = await res.json();
+  // KV envelope has no `success`; map an accepted write to success:true.
+  if (body && body.key === 'aw' && 'value' in body) {
+    return { success: res.ok !== false, value: body.value };
+  }
+  return body;
 }
 
 export async function getGitHubPRs() {
