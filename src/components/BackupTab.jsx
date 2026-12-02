@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../auth';
+import { unwrapAwConfig } from '../hooks/useComponentStatus';
 
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
@@ -189,8 +190,9 @@ export default function BackupTab() {
     setLoading(true);
     apiFetch('/api/settings/aw')
       .then((res) => res.json())
-      .then((data) => {
+      .then((raw) => {
         if (cancelled) return;
+        const data = unwrapAwConfig(raw);
         setConfig(data);
         setBackup({
           ...DEFAULT_BACKUP,
