@@ -17,6 +17,7 @@ export default function GrowDiskControl({ wrap = (c) => c }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [unsure, setUnsure] = useState(false); // POST response lost: outcome unknown until the status is read
+  const [grown, setGrown] = useState(''); // grow completed but the response was lost, status already idle
   const alive = useRef(true);
 
   const load = useCallback(async () => {
@@ -42,24 +43,34 @@ export default function GrowDiskControl({ wrap = (c) => c }) {
   if (!info) return null;
   const st = info.status || { state: 'idle' };
   const options = info.options_gib || [];
+  const unsupported = info.grow_supported === false; // Windows/WSL: the disk size is not enforced, so there is nothing to grow
 
   const start = async () => {
     setBusy(true);
     setError('');
     const r = await requestDiskGrow(size);
-    if (r.status === 0) {
-      // The response was lost; Desktop may already have started. Ask it before saying anything.
+    if (r.status === 0 || r.status >= 500) {
+      // The response was lost or garbled; Desktop may have started, even finished. Read the real state before saying anything.
       const now = await fetchDiskInfo();
       setBusy(false);
       if (!alive.current) return;
-      if (now?.status?.state === 'running') {
+      const state = now?.status?.state;
+      if (state === 'running' || state === 'done' || state === 'failed') {
+        // In progress, grown, or failed: the normal views render each of these from the status.
         setOpen(false);
         setInfo(now);
         return;
       }
+      if (now && now.current_gib > info.current_gib) {
+        // Idle but larger than before: the grow completed and its status was already cleared.
+        setOpen(false);
+        setInfo(now);
+        setGrown(`The disk is now ${now.current_gib} GiB.`);
+        return;
+      }
       if (now) {
         setInfo(now);
-        setError('AW Desktop did not answer, but it reports no grow in progress. Nothing was changed.');
+        setError('AW Desktop did not answer, but it reports no grow in progress and the disk size is unchanged. Nothing was changed.');
       } else {
         setUnsure(true);
         setError('AW Desktop did not answer, so it is unknown whether the grow started. Reopen this tab to check before trying again.');
@@ -75,6 +86,14 @@ export default function GrowDiskControl({ wrap = (c) => c }) {
     setError(r.body?.message || `HTTP ${r.status}`);
   };
 
+  if (unsupported) {
+    return wrap(
+      <p className="text-sm opacity-70" data-testid="grow-disk-unsupported">
+        {info.grow_unsupported_reason || 'Growing the disk is not available on this computer.'}
+      </p>,
+    );
+  }
+
   if (running) {
     return wrap(
       <div className="text-sm" role="status" data-testid="grow-disk-progress">
@@ -85,6 +104,7 @@ export default function GrowDiskControl({ wrap = (c) => c }) {
 
   return wrap(
     <div className="text-sm" data-testid="grow-disk">
+      {grown && st.state === 'idle' && <p role="status">{grown} Reopen this tab to see the new size.</p>}
       {st.state === 'done' && <p role="status">{st.message || `The disk is now ${st.target_gib} GiB.`} Reopen this tab to see the new size.</p>}
       {st.state === 'failed' && <p role="alert">Could not grow the disk: {st.message}</p>}
       {options.length === 0 ? (
