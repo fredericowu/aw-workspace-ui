@@ -98,12 +98,15 @@ describe('GrowDiskControl', () => {
     expect(await screen.findByTestId('grow-disk-progress')).toBeTruthy();
   });
 
-  it('a lost POST response with idle status says nothing was changed', async () => {
+  it('a lost POST response with an idle status at the same size stays unknown (Desktop may still be preflighting)', async () => {
     global.fetch.mockImplementation(async (_u, o) => { if (o?.method === 'POST') throw new TypeError('x'); return res(info()); });
     render(<GrowDiskControl />);
     fireEvent.click(await screen.findByText('Grow disk…'));
     fireEvent.click(screen.getByText('Grow to 80 GiB and restart workspace'));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/Nothing was changed/);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/unknown whether the grow started/);
+    expect(alert.textContent).not.toMatch(/Nothing was changed/);
+    expect(screen.getByText('Grow to 80 GiB and restart workspace').disabled).toBe(true);
   });
 
   const lostPost = (after) => {
@@ -124,6 +127,31 @@ describe('GrowDiskControl', () => {
     await confirmGrow();
     expect((await screen.findByRole('status')).textContent).toMatch(/The disk is now 80 GiB/);
     expect(screen.queryByText(/Nothing was changed/)).toBeNull();
+  });
+
+  it('a terminal result left over from an earlier grow is not taken as this attempt', async () => {
+    const old = { state: 'done', target_gib: 80, message: 'The disk is now 80 GiB.' };
+    let posted = false;
+    global.fetch.mockImplementation(async (_u, o) => {
+      if (o?.method === 'POST') { posted = true; throw new TypeError('x'); }
+      return res(info({ current_gib: 80, options_gib: [120], status: old }));
+    });
+    render(<GrowDiskControl />);
+    fireEvent.click(await screen.findByText('Grow disk…'));
+    fireEvent.change(screen.getByLabelText('New disk size'), { target: { value: '120' } });
+    fireEvent.click(screen.getByText('Grow to 120 GiB and restart workspace'));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/unknown whether the grow started/);
+    expect(posted).toBe(true);
+  });
+
+  it('an unreadable disk size after a lost POST is unknown and keeps the alert visible', async () => {
+    let posted = false;
+    global.fetch.mockImplementation(async (_u, o) => {
+      if (o?.method === 'POST') { posted = true; throw new TypeError('x'); }
+      return res(posted ? info({ current_gib: null, options_gib: [] }) : info());
+    });
+    await confirmGrow();
+    expect((await screen.findByRole('alert')).textContent).toMatch(/unknown whether the grow started/);
   });
 
   it('a lost POST response with a done status shows done', async () => {

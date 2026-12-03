@@ -54,27 +54,28 @@ export default function GrowDiskControl({ wrap = (c) => c }) {
       const now = await fetchDiskInfo();
       setBusy(false);
       if (!alive.current) return;
+      const prior = info.status || { state: 'idle' };
       const state = now?.status?.state;
-      if (state === 'running' || state === 'done' || state === 'failed') {
-        // In progress, grown, or failed: the normal views render each of these from the status.
+      const sameAsPrior = (st) => st.state === prior.state && st.target_gib === prior.target_gib && st.message === prior.message;
+      // Only affirmative evidence about THIS attempt counts: a terminal result left over from an earlier grow, or an idle
+      // snapshot taken while Desktop is still preflighting, proves nothing.
+      const mine = state === 'running'
+        || ((state === 'done' || state === 'failed') && now.status.target_gib === size && !sameAsPrior(now.status));
+      if (mine) {
         setOpen(false);
         setInfo(now);
         return;
       }
-      if (now && now.current_gib > info.current_gib) {
+      if (state === 'idle' && Number.isFinite(now.current_gib) && now.current_gib > info.current_gib) {
         // Idle but larger than before: the grow completed and its status was already cleared.
         setOpen(false);
         setInfo(now);
         setGrown(`The disk is now ${now.current_gib} GiB.`);
         return;
       }
-      if (now) {
-        setInfo(now);
-        setError('AW Desktop did not answer, but it reports no grow in progress and the disk size is unchanged. Nothing was changed.');
-      } else {
-        setUnsure(true);
-        setError('AW Desktop did not answer, so it is unknown whether the grow started. Reopen this tab to check before trying again.');
-      }
+      // No proof either way (no answer, an old result, an unreadable size, or an idle snapshot that may precede the grow).
+      setUnsure(true);
+      setError('AW Desktop did not answer, so it is unknown whether the grow started. Reopen this tab to check before trying again.');
       return;
     }
     setBusy(false);
