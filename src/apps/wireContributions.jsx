@@ -194,9 +194,7 @@ export async function wireContributions(contributions, host, {
 
 // Look up a window contribution's resolved declarative spec by id (the backend
 // inlines `body.spec_data` — see AppRuntime._resolve_window).
-export function findWindowSpec(contributions, windowId) {
-  const win = (contributions?.windows || []).find((w) => w.id === windowId);
-  if (!win) return null;
+function toWindowSpec(contributions, win) {
   return {
     id: win.id,
     app: win.app,
@@ -210,20 +208,16 @@ export function findWindowSpec(contributions, windowId) {
   };
 }
 
+export function findWindowSpec(contributions, windowId) {
+  const win = (contributions?.windows || []).find((w) => w.id === windowId);
+  return win ? toWindowSpec(contributions, win) : null;
+}
+
 // Look up an app's DEFAULT window (its first declared `contributes.windows[]`
 // entry — each window carries `app: <slug>` per AppRuntime.contributions()).
 // Used to open a framework-installed app straight from its Apps-view card,
 // where there's no nav entry (and therefore no window id) to click through.
 export function findAppDefaultWindow(contributions, appId) {
   const win = (contributions?.windows || []).find((w) => w.app === appId);
-  if (!win) return null;
-  return {
-    id: win.id,
-    app: win.app,
-    title: win.title || win.id,
-    icon: win.icon,
-    body: win.body || {},
-    spec: win.body?.spec_data || null,
-    rev: contributions?.app_revs?.[win.app],
-  };
+  return win ? toWindowSpec(contributions, win) : null;
 }

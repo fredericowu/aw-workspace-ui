@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import BasicWindow from '../components/BasicWindow';
 import { openInNewWindowUrl } from '../apps/openInNewWindow';
-import { findWindowSpec } from '../apps/wireContributions';
+import { findWindowSpec, findAppDefaultWindow } from '../apps/wireContributions';
 
 const win = (stamp, app = 'notes') => ({
   id: `${app}.main`, app, title: 'Notes',
@@ -84,5 +84,16 @@ describe('BasicWindow Open in new window button', () => {
     expect(target).toBe('_blank');
     expect(features).toContain('noopener');
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('findAppDefaultWindow carries the stamp (Apps launcher path)', () => {
+  it.each([
+    [{ path: '/api/apps/notes/panel' }],
+    [false],
+  ])('keeps %j', (stamp) => {
+    
+    const spec = findAppDefaultWindow({ windows: [win(stamp)] }, 'notes');
+    expect(spec.open_in_new_window).toEqual(stamp);
   });
 });
