@@ -483,6 +483,7 @@ function AppProxyWindow({
   isFocused,
   updated = false,
   attention = null,
+  allowPopOut = true,
 }) {
   const app = (workspaceApps || []).find((a) => a.id === appId)
     || { id: appId, label: appId, url: 'http://localhost' };
@@ -711,16 +712,18 @@ function AppProxyWindow({
               <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
             </svg>
           </button>
-          <button
-            onClick={() => {
-              window.open(externalUrl, `aw-app-${app.id}`, 'popup=1,width=1400,height=900');
-              onCloseWindow(windowKey);
-            }}
-            className="p-1 rounded hover:bg-white/10 text-[var(--color-text-muted)] cursor-pointer"
-            title="Pop out to new window"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          </button>
+          {allowPopOut && (
+            <button
+              onClick={() => {
+                window.open(externalUrl, `aw-app-${app.id}`, 'popup=1,width=1400,height=900');
+                onCloseWindow(windowKey);
+              }}
+              className="p-1 rounded hover:bg-white/10 text-[var(--color-text-muted)] cursor-pointer"
+              title="Pop out to new window"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </button>
+          )}
           <button
             onClick={() => onMaximize?.(windowKey)}
             className="p-1 rounded hover:bg-white/10 text-[var(--color-text-muted)] cursor-pointer"
@@ -1099,6 +1102,7 @@ export default function WindowManager({ openWindows, components, terminals, maxL
                   isFocused={zOrder[zOrder.length - 1] === key}
                   updated={!!staleAppWindowKeys?.has(key)}
                   attention={attentionAppWindows?.get(key) || null}
+                  allowPopOut={appWindowSpec?.open_in_new_window !== false}
                 />
               ) : key.startsWith('appwin:') ? (
                 <BasicWindow

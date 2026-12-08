@@ -3,6 +3,7 @@ import AppWindowStatusChip from './AppWindowStatusChip';
 import AppSlot from '../apps/AppSlot';
 import AppWindowBody, { specFromManagedWindow } from './AppWindowBody';
 import { windowTitlebarSlot } from '../apps/slotRegistry';
+import { openInNewWindowUrl } from '../apps/openInNewWindow';
 
 export { specFromManagedWindow };
 
@@ -33,6 +34,13 @@ export default function BasicWindow({ title, spec, windowSpec, onClose, onMaximi
   // frames someone else's layout in dead space.
   const isDeclarative = !isComponent && !!spec;
   const icon = windowSpec?.icon || windowSpec?.body?.icon;
+  const canOpenInNewWindow = !!openInNewWindowUrl(windowSpec);
+  const openInNewWindow = () => {
+    // Resolved at click time (the active API origin can change after render);
+    // synchronous so the popup is not blocked, and the workspace window stays open.
+    const url = openInNewWindowUrl(windowSpec);
+    if (url) window.open(url, '_blank', 'noopener');
+  };
   return (
     <div className="flex flex-col bg-[var(--color-bg-secondary)] rounded-lg overflow-hidden h-full shadow-2xl shadow-black/40 border border-[var(--color-border)]">
       <div
@@ -57,6 +65,16 @@ export default function BasicWindow({ title, spec, windowSpec, onClose, onMaximi
               slot={windowTitlebarSlot(windowSpec.id)}
               props={{ windowKey, onClose, onMaximize, isMaximized, instanceId: windowSpec.instanceId }}
             />
+          )}
+          {canOpenInNewWindow && (
+            <button
+              onClick={openInNewWindow}
+              className="p-1 rounded hover:bg-white/10 text-[var(--color-text-muted)]"
+              title="Open in new window"
+              aria-label="Open in new window"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </button>
           )}
           <button
             onClick={() => onMaximize?.(windowKey)}

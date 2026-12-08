@@ -205,6 +205,8 @@ export function findWindowSpec(contributions, windowId) {
     body: win.body || {},
     spec: win.body?.spec_data || null,
     rev: contributions?.app_revs?.[win.app],
+    // Core-owned stamp for the generic "Open in new window" titlebar action.
+    open_in_new_window: win.open_in_new_window,
   };
 }
 
