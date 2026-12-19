@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import StatusDot from './StatusDot';
 import SidebarPreview from './SidebarPreview';
 import { startComponent, stopComponent, restartComponent } from '../hooks/useComponentStatus';
@@ -156,6 +156,36 @@ function AgentsPlatformIcon() {
 
 // ---- Component --------------------------------------------------------------
 
+// Fit a flyout submenu inside the viewport. The panel is absolutely anchored
+// to its (possibly low) parent row, so a fixed `70vh` cap overflows the
+// bottom edge. Cap the panel to the viewport and shift it up just enough that
+// its bottom stays visible; the list inside scrolls (flex-col + min-h-0).
+const SUBMENU_MARGIN = 8;
+function useSubmenuFit(open) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!open || !el) return undefined;
+    const fit = () => {
+      const parent = el.offsetParent;
+      if (!parent) return;
+      const vh = window.innerHeight;
+      const maxH = Math.max(120, vh - SUBMENU_MARGIN * 2);
+      el.style.maxHeight = `${maxH}px`;
+      el.style.top = '0px';
+      const parentTop = parent.getBoundingClientRect().top;
+      const h = Math.min(el.offsetHeight, maxH);
+      let shift = Math.min(0, vh - SUBMENU_MARGIN - (parentTop + h));
+      shift = Math.max(shift, SUBMENU_MARGIN - parentTop);
+      el.style.top = `${shift}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }); // every render: content height changes as repos/components load
+  return ref;
+}
+
 export default function LogoMenu({
   onOpenSettings,
   onLogout,
@@ -169,6 +199,8 @@ export default function LogoMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [submenu, setSubmenu] = useState(null); // 'repos' | 'components' | null
+  const reposPanelRef = useSubmenuFit(submenu === 'repos');
+  const componentsPanelRef = useSubmenuFit(submenu === 'components');
   const rootRef = useRef(null);
   const closeTimer = useRef(null);
 
@@ -516,8 +548,9 @@ export default function LogoMenu({
             </div>
             {submenu === 'repos' && (
               <div
+                ref={reposPanelRef}
                 onMouseEnter={handleEnter}
-                className="absolute left-full top-0 ml-1 z-50 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-lg shadow-2xl p-2"
+                className="absolute left-full top-0 ml-1 z-50 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-lg shadow-2xl p-2 flex flex-col"
                 style={{ minWidth: 360, maxWidth: 520 }}
               >
                 <div className="flex items-center justify-between px-2 py-1 mb-1">
@@ -542,7 +575,7 @@ export default function LogoMenu({
                     No repos configured.
                   </div>
                 ) : (
-                  <div className="overflow-y-auto" style={{ maxHeight: '70vh' }}>
+                  <div className="overflow-y-auto min-h-0 flex-1">
                     {repos.map((r) => {
                       const busy = busyRepo === r.path;
                       const fl = flash[r.path];
@@ -688,11 +721,12 @@ export default function LogoMenu({
             </div>
             {submenu === 'components' && (
               <div
+                ref={componentsPanelRef}
                 onMouseEnter={handleEnter}
-                className="absolute left-full top-0 ml-1 z-50 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-lg shadow-2xl p-2"
+                className="absolute left-full top-0 ml-1 z-50 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-lg shadow-2xl p-2 flex flex-col"
                 style={{ minWidth: 280, maxWidth: 360 }}
               >
-                <div className="overflow-y-auto" style={{ maxHeight: '70vh' }}>
+                <div className="overflow-y-auto min-h-0 flex-1">
                   {sortedCategories.length === 0 ? (
                     <div className="px-3 py-6 text-center text-xs text-[var(--color-text-muted)] italic">
                       No components.
