@@ -10,7 +10,8 @@ import { apiFetch } from '../auth';
 async function json(res) {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const msg = body?.detail || body?.error || `${res.status} ${res.statusText}`;
+    const err = body?.error;
+    const msg = body?.detail || (typeof err === 'string' ? err : err?.message) || `${res.status} ${res.statusText}`;
     throw new Error(msg);
   }
   return body;
@@ -53,5 +54,19 @@ export function clearCredential(id) {
 export function testSource(id) {
   return apiFetch(`/api/marketplace/sources/${encodeURIComponent(id)}/test`, {
     method: 'POST',
+  }).then(json);
+}
+
+// Agent access to the marketplace MCP tools: off | read | manage. Only a
+// signed-in user may change it; the backend refuses API keys (agents).
+export function getAgentAccess() {
+  return apiFetch('/api/marketplace/agent-access').then(json);
+}
+
+export function setAgentAccess(mode) {
+  return apiFetch('/api/marketplace/agent-access', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode }),
   }).then(json);
 }
