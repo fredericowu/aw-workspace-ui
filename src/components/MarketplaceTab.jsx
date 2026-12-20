@@ -12,6 +12,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   listSources, createSource, updateSource, deleteSource, clearCredential, testSource,
+  getAgentAccess, setAgentAccess,
 } from '../api/marketplaceApi';
 
 const AUTH_TYPES = [
@@ -184,6 +185,61 @@ function SourceRow({ source, onEdit, onDelete, onClearCredential, onTest, testRe
   );
 }
 
+const ACCESS_MODES = [
+  { value: 'off', label: 'Off', hint: 'Agents cannot use any marketplace tool.' },
+  { value: 'read', label: 'Read', hint: 'Agents can list and inspect apps and operations (default).' },
+  { value: 'manage', label: 'Manage', hint: 'Agents can also install and update apps. Updates may recreate containers.' },
+];
+
+function AgentAccess() {
+  const [mode, setMode] = useState(null);
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    getAgentAccess()
+      .then((d) => setMode(d.mode))
+      .catch((e) => setError(String(e.message || e)));
+  }, []);
+
+  const change = async (next) => {
+    const prev = mode;
+    setMode(next);
+    setSaving(true);
+    try {
+      const d = await setAgentAccess(next);
+      setMode(d.mode);
+      setError(null);
+    } catch (e) {
+      setMode(prev);
+      setError(String(e.message || e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const current = ACCESS_MODES.find((m) => m.value === mode);
+  return (
+    <div className="mb-4 pb-3 border-b border-[var(--color-border)]" data-testid="agent-access">
+      <Field label="Agent access" hint={current?.hint || 'Controls what agents may do with the marketplace.'}>
+        <select
+          className={INPUT_CLS} value={mode || ''} disabled={mode === null || saving}
+          aria-label="Agent access"
+          onChange={(e) => change(e.target.value)}
+        >
+          {mode === null && <option value="">Loading…</option>}
+          {ACCESS_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+        </select>
+      </Field>
+      {error && (
+        <div role="alert" className="px-2 py-1.5 text-[11px] rounded bg-[var(--color-danger)]/10 text-[var(--color-danger)]">
+          {error}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function MarketplaceTab() {
   const [sources, setSources] = useState([]);
   const [error, setError] = useState(null);
@@ -247,6 +303,8 @@ export default function MarketplaceTab() {
         Sources the app catalog is merged from. Private marketplaces authenticate with their own
         token, which is stored encrypted and only ever sent to the host it is bound to.
       </p>
+
+      <AgentAccess />
 
       {error && (
         <div className="mb-3 px-2 py-1.5 text-[11px] rounded bg-[var(--color-danger)]/10 text-[var(--color-danger)]">
