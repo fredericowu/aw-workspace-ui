@@ -45,11 +45,11 @@ describe('disk api', () => {
 describe('DiskResizeControl', () => {
   const posts = () => global.fetch.mock.calls.filter(([, o]) => o?.method === 'POST');
 
-  it('renders nothing without a desktop disk route', async () => {
+  it('says so, with no button, without a desktop disk route', async () => {
     global.fetch.mockResolvedValue(res('<html>', { type: 'text/html' }));
-    const { container } = render(<DiskResizeControl />);
-    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
-    expect(container.textContent).toBe('');
+    render(<DiskResizeControl />);
+    expect((await screen.findByTestId('disk-no-route')).textContent).toMatch(/not available in this version/);
+    expect(screen.queryByText('Grow disk…')).toBeNull();
   });
 
   it('loading is GET only; the picker lists only the offered sizes and nothing is sent until the confirm button', async () => {
@@ -333,5 +333,20 @@ describe('DiskResizeControl shrink and previous disk', () => {
     fireEvent.click(await screen.findByText('Delete'));
     fireEvent.click(screen.getByText('Delete previous disk'));
     expect((await screen.findByRole('alert')).textContent).toBe('Busy.');
+  });
+
+  it('changing the size through the dropdown clears the shrink tick; a cleared field never reads NaN', async () => {
+    global.fetch.mockResolvedValue(res(info({ current_gib: 80, options_gib: [120, 160], min_gib: 30, shrink_supported: true })));
+    render(<DiskResizeControl />);
+    fireEvent.click(await screen.findByText('Resize disk…'));
+    fireEvent.change(screen.getByLabelText('Disk size in GiB'), { target: { value: '50' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(screen.getByRole('checkbox').checked).toBe(true);
+    fireEvent.change(screen.getByLabelText('New disk size'), { target: { value: '160' } });
+    fireEvent.change(screen.getByLabelText('Disk size in GiB'), { target: { value: '40' } });
+    expect(screen.getByRole('checkbox').checked).toBe(false);
+    fireEvent.change(screen.getByLabelText('Disk size in GiB'), { target: { value: '' } });
+    expect(screen.queryByText(/NaN/)).toBeNull();
+    expect(screen.getByText('Enter a disk size').disabled).toBe(true);
   });
 });

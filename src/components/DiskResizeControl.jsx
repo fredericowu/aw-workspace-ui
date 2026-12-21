@@ -57,6 +57,9 @@ export default function DiskResizeControl({ wrap = (c) => c }) {
     return () => clearInterval(t);
   }, [running, load]);
 
+  if (info === null) {
+    return wrap(<p className="text-sm opacity-70" data-testid="disk-no-route">Disk settings are not available in this version of AW Desktop. Update the app to use them.</p>);
+  }
   if (!info) return null;
   const st = info.status || { state: 'idle' };
   const options = info.options_gib || [];
@@ -172,7 +175,7 @@ export default function DiskResizeControl({ wrap = (c) => c }) {
           {options.length > 0 && (
             <label className="block">
               New disk size{' '}
-              <select value={options.includes(size) ? size : ''} onChange={(e) => e.target.value && setSize(Number(e.target.value))} aria-label="New disk size">
+              <select value={options.includes(size) ? size : ''} onChange={(e) => { if (e.target.value) { setSize(Number(e.target.value)); setTicked(false); } }} aria-label="New disk size">
                 {!options.includes(size) && <option value="">Custom</option>}
                 {options.map((g) => <option key={g} value={g}>{g} GiB</option>)}
               </select>
@@ -206,7 +209,7 @@ export default function DiskResizeControl({ wrap = (c) => c }) {
           )}
           {error && <p role="alert" className="mt-2">{error}</p>}
           <button className="mt-2 mr-2 px-3 py-1 rounded border" disabled={busy || unsure || !sizeOk || (shrinking && !ticked)} onClick={start}>
-            {busy ? 'Starting…' : `${shrinking ? 'Shrink' : 'Grow'} to ${size} GiB and restart workspace`}
+            {busy ? 'Starting…' : Number.isFinite(size) ? `${shrinking ? 'Shrink' : 'Grow'} to ${size} GiB and restart workspace` : 'Enter a disk size'}
           </button>
           <button className="mt-2 px-3 py-1 rounded border" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
         </div>
