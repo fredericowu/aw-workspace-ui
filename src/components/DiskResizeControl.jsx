@@ -1,4 +1,4 @@
-// Settings > AW Desktop > Workspace machine > disk size (AW Desktop). Renders nothing when the desktop bridge has no disk route.
+// Settings > AW Desktop > Workspace machine > disk size (AW Desktop). Says so when the desktop bridge has no disk route.
 // Grow and (where the bridge reports shrink_supported) shrink, plus the previous disk a shrink keeps.
 // Every mutating call sits behind an explicit confirmation; a shrink has its own dialog with a tick box.
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -39,7 +39,8 @@ export default function DiskResizeControl({ wrap = (c) => c }) {
 
   const load = useCallback(async () => {
     const next = await fetchDiskInfo();
-    if (alive.current && next !== undefined) setInfo(next);
+    // A resize in flight keeps its last good view: a stray non-JSON reply while the workspace restarts is not "no route".
+    if (alive.current && next !== undefined) setInfo((cur) => (next === null && cur?.status?.state === 'running' ? cur : next));
     return next;
   }, []);
 

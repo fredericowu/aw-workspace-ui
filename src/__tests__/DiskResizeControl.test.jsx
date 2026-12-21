@@ -234,6 +234,20 @@ describe('DiskResizeControl', () => {
     expect(screen.queryByTestId('disk-progress')).toBeNull();
   });
 
+  it('a stray non-JSON poll reply mid-resize keeps the progress view instead of "update the app"', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const seq = [
+      res(info({ status: { state: 'running', phase: 'stopping', target_gib: 80 } })),
+      res('<html>', { type: 'text/html' }),
+    ];
+    global.fetch.mockImplementation(async () => seq.shift() ?? res(info({ status: { state: 'running', phase: 'stopping', target_gib: 80 } })));
+    render(<DiskResizeControl />);
+    await screen.findByTestId('disk-progress');
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    expect(screen.queryByTestId('disk-no-route')).toBeNull();
+    expect(screen.getByTestId('disk-progress')).toBeTruthy();
+  });
+
   it('shows a failed grow with its message', async () => {
     global.fetch.mockResolvedValue(res(info({ status: { state: 'failed', message: 'The disk could not be resized.' } })));
     render(<DiskResizeControl />);
