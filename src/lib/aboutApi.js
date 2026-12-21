@@ -109,13 +109,28 @@ export async function fetchDiskInfo() {
   }
 }
 
-/** Starts a disk grow. Resolves `{ status, body }`; 202 = running. Never throws on an HTTP status. */
-export async function requestDiskGrow(gib) {
+/** Starts a disk resize (grow, or shrink with `shrink: true`, which also sends confirm_shrink). Resolves `{ status, body }`;
+ *  202 = running. Never throws on an HTTP status. */
+export async function requestDiskResize(gib, { shrink = false } = {}) {
   try {
     const res = await fetch('/desktop/v1/engine/disk', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ disk_gib: gib, confirm: true }),
+      body: JSON.stringify(shrink ? { disk_gib: gib, confirm: true, confirm_shrink: true } : { disk_gib: gib, confirm: true }),
+    });
+    return { status: res.status, body: await res.json().catch(() => ({})) };
+  } catch {
+    return { status: 0, body: {} };
+  }
+}
+
+/** Restore or delete the disk kept from the last shrink. `action` is "restore" or "delete". */
+export async function requestPreviousDisk(action) {
+  try {
+    const res = await fetch('/desktop/v1/engine/disk/previous', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action, confirm: true }),
     });
     return { status: res.status, body: await res.json().catch(() => ({})) };
   } catch {

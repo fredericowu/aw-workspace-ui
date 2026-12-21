@@ -26,3 +26,14 @@ describe('resolveSelection', () => {
     expect(resolveSelection(sel, keys, apps, true)).toEqual(ABOUT_SELECTION);
   });
 });
+
+describe('resolveSelection: AW Desktop', () => {
+  const sel = { group: 'general', key: 'aw-desktop' };
+  it('keeps it while the probe is pending and when the bridge answered', () => {
+    expect(resolveSelection(sel, keys, apps, true, undefined)).toBe(sel);
+    expect(resolveSelection(sel, keys, apps, true, { kind: 'aw-desktop' })).toBe(sel);
+  });
+  it('falls back to About when there is no bridge', () => {
+    expect(resolveSelection(sel, keys, apps, true, null)).toEqual(ABOUT_SELECTION);
+  });
+});

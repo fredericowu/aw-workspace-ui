@@ -19,6 +19,7 @@ import RemoteHostsTab from './RemoteHostsTab';
 import ObservabilityTab from './ObservabilityTab';
 import SkillsSection from './SkillsSection';
 import AboutTab from './AboutTab';
+import DesktopTab from './DesktopTab';
 import LegacySettingsTab from './LegacySettingsTab';
 import AppConfigBody from './AppConfigBody';
 import AppIcon from './AppIcon';
@@ -26,11 +27,15 @@ import ErrorBoundary from './ErrorBoundary';
 import { listInstalledApps } from '../apps/appsApi';
 import { watchAppsList } from '../apps/watchAppsList';
 import { buildSettingsIndex, matchSettingsEntry } from '../lib/settingsSearch';
-import { ABOUT_SELECTION, resolveSelection } from '../lib/settingsSelection';
+import { ABOUT_SELECTION, DESKTOP_KEY, resolveSelection } from '../lib/settingsSelection';
+import { probeDesktop } from '../lib/aboutApi';
 
 // About sits above the General group as its own top-level topic and is the
 // default when nothing valid was selected.
 const ABOUT_SECTION = { key: 'about', label: 'About', description: 'Workspace version, update, and machine resources.' };
+
+// AW Desktop sits right under About. Shown only when the desktop loopback bridge answers (never in a browser or a hosted workspace).
+const DESKTOP_SECTION = { key: DESKTOP_KEY, label: 'AW Desktop', description: 'Settings of the desktop app: the workspace machine and its disk.' };
 
 // Settings divider limits (wide layout only).
 const NAV_DEFAULT = 224;
@@ -87,7 +92,6 @@ function ChevronDown({ open }) {
 // downgrade. The viewport is what actually decides whether there is room.
 const DEFAULT_SELECTION = ABOUT_SELECTION;
 const GENERAL_KEYS = GENERAL_SECTIONS.map((s) => s.key);
-const ALL_SECTIONS = [ABOUT_SECTION, ...GENERAL_SECTIONS];
 
 const NARROW_QUERY = '(max-width: 767px)';
 
@@ -205,6 +209,8 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
   const [navWidth, setNavWidth] = useState(NAV_DEFAULT);
   const [containerEl, setContainerEl] = useState(null);
   const [appsError, setAppsError] = useState(null);
+  // undefined = probe pending, null = no desktop bridge, object = AW Desktop answered.
+  const [desktop, setDesktop] = useState(undefined);
   const [query, setQuery] = useState('');
   const isNarrow = useIsNarrow();
   // Only consulted on the narrow path. The wide layout renders nav and content
@@ -235,6 +241,12 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
     return () => { alive = false; unwatch(); };
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    probeDesktop().then((d) => { if (alive) setDesktop(d || null); });
+    return () => { alive = false; };
+  }, []);
+
   const toggleGroup = (g) => setExpanded((prev) => ({ ...prev, [g]: !prev[g] }));
 
   // One entry point for both layouts: wide ignores detailOpen, narrow uses it
@@ -246,17 +258,24 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
 
   // Valid-or-About: a removed topic, an uninstalled app or junk opens About.
   const selection = useMemo(
-    () => resolveSelection(rawSelection, GENERAL_KEYS, apps, appsLoaded),
-    [rawSelection, apps, appsLoaded]
+    () => resolveSelection(rawSelection, GENERAL_KEYS, apps, appsLoaded, desktop),
+    [rawSelection, apps, appsLoaded, desktop]
   );
 
   const selectedApp = useMemo(
     () => (selection.group === 'apps' ? apps.find((a) => a.slug === selection.key) : null),
     [selection, apps]
   );
+  // The AW Desktop row exists only once the probe answered; a pending probe still resolves the selection (below).
+  const allSections = useMemo(
+    () => (desktop ? [ABOUT_SECTION, DESKTOP_SECTION, ...GENERAL_SECTIONS] : [ABOUT_SECTION, ...GENERAL_SECTIONS]),
+    [desktop]
+  );
   const selectedSection = useMemo(
-    () => (selection.group === 'general' ? ALL_SECTIONS.find((s) => s.key === selection.key) : null),
-    [selection]
+    () => (selection.group === 'general'
+      ? (selection.key === DESKTOP_KEY ? DESKTOP_SECTION : allSections.find((s) => s.key === selection.key))
+      : null),
+    [selection, allSections]
   );
 
   // Nav rows get taller on narrow — a 1.5-unit row is a fine mouse target and a
@@ -268,7 +287,7 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
   // fetched apps, so this only recomputes when the app list changes — not on
   // every keystroke. Match provenance (the "Matches X" hint) is query-
   // dependent and computed below, per keystroke, against this index.
-  const settingsIndex = useMemo(() => buildSettingsIndex(ALL_SECTIONS, apps), [apps]);
+  const settingsIndex = useMemo(() => buildSettingsIndex(allSections, apps), [allSections, apps]);
 
   const searching = query.trim().length > 0;
 
@@ -290,6 +309,7 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
     ? GENERAL_SECTIONS.filter((s) => matchHints.has(`general:${s.key}`))
     : GENERAL_SECTIONS;
   const aboutVisible = !searching || matchHints.has('general:about');
+  const desktopVisible = !!desktop && (!searching || matchHints.has(`general:${DESKTOP_KEY}`));
   const visibleApps = searching ? apps.filter((a) => matchHints.has(`apps:${a.slug}`)) : apps;
 
   // Auto-expand both groups while searching so a match is never hidden behind
@@ -299,7 +319,7 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
   // writing `expanded` directly, untouched by search.
   const effectiveExpanded = searching ? { general: true, apps: true } : expanded;
 
-  const noResults = searching && !aboutVisible && visibleSections.length === 0 && visibleApps.length === 0;
+  const noResults = searching && !aboutVisible && !desktopVisible && visibleSections.length === 0 && visibleApps.length === 0;
 
   const nav = (
     <div
@@ -334,6 +354,25 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
             {searching && matchHints.get('general:about') && (
               <span data-testid="settings-search-hint" className="text-[9px] italic text-[var(--color-text-muted)] shrink-0">
                 {matchHints.get('general:about')}
+              </span>
+            )}
+            {isNarrow && <span className="text-[var(--color-text-muted)] shrink-0 rotate-180"><BackChevron /></span>}
+          </button>
+        )}
+
+        {desktopVisible && (
+          <button
+            onClick={() => select('general', DESKTOP_KEY)}
+            className={`w-full flex items-center gap-2 px-3 ${rowPad} ${rowText} font-medium text-left transition-colors ${
+              !isNarrow && selection.group === 'general' && selection.key === DESKTOP_KEY
+                ? 'bg-[var(--color-accent)]/15 text-[var(--color-accent)]'
+                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-white/5 active:bg-white/10'
+            }`}
+          >
+            <span className="flex-1 truncate">{DESKTOP_SECTION.label}</span>
+            {searching && matchHints.get(`general:${DESKTOP_KEY}`) && (
+              <span data-testid="settings-search-hint" className="text-[9px] italic text-[var(--color-text-muted)] shrink-0">
+                {matchHints.get(`general:${DESKTOP_KEY}`)}
               </span>
             )}
             {isNarrow && <span className="text-[var(--color-text-muted)] shrink-0 rotate-180"><BackChevron /></span>}
@@ -464,6 +503,7 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
             (selectedSection.key === 'observability' && <ObservabilityTab />) ||
             (selectedSection.key === 'skills' && <SkillsSection />) ||
             (selectedSection.key === 'about' && <AboutTab />) ||
+            (selectedSection.key === DESKTOP_KEY && (desktop ? <DesktopTab /> : <p className="p-4 text-sm opacity-70">Loading…</p>)) ||
             (selectedSection.key === 'aw' && <AwConfigTab />) ||
             (selectedSection.key === 'tcp-proxy' && <TcpProxyTab />) ||
             (selectedSection.key === 'workspace-vpn' && <VpnTab />) ||
