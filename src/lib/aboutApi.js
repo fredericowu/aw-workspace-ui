@@ -178,3 +178,33 @@ export function consoleManageUrl(slug) {
     return null;
   }
 }
+
+/** Live macOS permission status from the desktop's AWInput helper. Never prompts. `null` = no route (older desktop,
+ *  Windows, cloud); `undefined` = the request failed right now. */
+export async function fetchDesktopPermissions() {
+  try {
+    const res = await fetch('/desktop/v1/permissions', { credentials: 'omit' });
+    const type = res.headers.get('content-type') || '';
+    if (res.status >= 500) return undefined;
+    if (!type.includes('application/json') || !res.ok) return null;
+    const body = await res.json();
+    return body && Array.isArray(body.rows) ? body : null;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Asks the desktop to re-fire a permission prompt or open its System Settings pane. Resolves `{ status, body }`;
+ *  body.result is "prompted" or "opened_settings" and never means the access was granted. */
+export async function requestDesktopPermission(permission) {
+  try {
+    const res = await fetch('/desktop/v1/permissions/request', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ permission, confirm: true }),
+    });
+    return { status: res.status, body: await res.json().catch(() => ({})) };
+  } catch {
+    return { status: 0, body: {} };
+  }
+}
