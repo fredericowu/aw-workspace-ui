@@ -14,8 +14,49 @@ const PHASE_TEXT = {
   building: 'Building the smaller disk…',
   loading_images: 'Putting the images back…',
   starting: 'Starting the workspace again…',
+  resizing: 'Resizing the disk…',
 };
 const VERB = { grow: 'Growing', shrink: 'Shrinking', restore: 'Restoring', delete: 'Deleting' };
+
+const fmtGiB = (bytes) => `${(bytes / GIB).toFixed(1)} GiB`;
+const VOLUME_BLOCKER = /^The volume "([^"]+)" would be lost by a shrink\.$/;
+const shortId = (id) => (id.length > 16 && /^[0-9a-f]+$/i.test(id) ? `${id.slice(0, 12)}…` : id);
+
+// The bridge reports one sentence per blocker, one per volume. Fold the volume ones into a count and a short list.
+export function groupBlockers(blockers) {
+  const volumes = [];
+  const other = [];
+  for (const b of blockers || []) {
+    const m = VOLUME_BLOCKER.exec(b);
+    if (m) volumes.push(m[1]); else other.push(b);
+  }
+  return { volumes, other };
+}
+
+function UsageBar({ info }) {
+  const total = Number.isFinite(info.fs_bytes) && info.fs_bytes > 0 ? info.fs_bytes : (info.current_gib || 0) * GIB;
+  const used = Number.isFinite(info.used_bytes) ? info.used_bytes : null;
+  if (!total) return <p data-testid="disk-current">Disk size: unknown.</p>;
+  if (used === null) return <p data-testid="disk-current">Disk size: {info.current_gib} GiB (usage unknown).</p>;
+  const pct = Math.min(100, Math.round((used / total) * 100));
+  const free = Math.max(0, total - used);
+  const color = pct >= 95 ? 'var(--color-danger, #ef4444)' : pct >= 85 ? '#f59e0b' : 'var(--color-accent, #3b82f6)';
+  return (
+    <div data-testid="disk-usage">
+      <div className="flex justify-between mb-1">
+        <span data-testid="disk-current"><strong>{fmtGiB(used)}</strong> used of <strong>{info.current_gib} GiB</strong></span>
+        <span>{pct}%</span>
+      </div>
+      <div className="h-3 rounded bg-white/10 overflow-hidden" role="progressbar" aria-label="Disk used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+        <div className="h-full" style={{ width: `${pct}%`, background: color }} />
+      </div>
+      <div className="flex justify-between mt-1 text-xs opacity-70">
+        <span>Used {fmtGiB(used)}</span><span>Free {fmtGiB(free)}</span><span>Total {info.current_gib} GiB</span>
+      </div>
+      {pct >= 85 && <p className="mt-1 text-xs" role="note">The disk is nearly full. Make it bigger below to install or download more.</p>}
+    </div>
+  );
+}
 
 function sizeBounds(info) {
   const cur = info.current_gib;
@@ -27,7 +68,7 @@ function sizeBounds(info) {
 
 export default function DiskResizeControl({ wrap = (c) => c }) {
   const [info, setInfo] = useState(undefined); // undefined loading, null no bridge, object
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false); // the confirm step of a resize
   const [size, setSize] = useState(null);
   const [ticked, setTicked] = useState(false);
   const [prevAction, setPrevAction] = useState(null); // "restore" | "delete": the previous-disk confirm that is open
@@ -148,72 +189,100 @@ export default function DiskResizeControl({ wrap = (c) => c }) {
     );
   }
 
-  const openDialog = () => { setSize(options[0] ?? Math.min(max, info.current_gib + 1)); setTicked(false); setError(''); setOpen(true); };
+  const openForm = (g) => { setSize(g); setTicked(false); setError(''); setOpen(false); };
+  const suggestions = options.slice(0, 4);
+  const typed = Number.isFinite(size);
+  const blockedShrink = typed && shrinking && !info.shrink_supported;
+  const { volumes, other } = groupBlockers(info.shrink_blockers);
+  const blockerCount = volumes.length + other.length;
+  const verb = shrinking ? 'Shrink' : 'Grow';
 
   return wrap(
     <div className="text-sm" data-testid="disk-resize">
-      <p data-testid="disk-current">Current size: {info.current_gib ?? 'unknown'} GiB{Number.isFinite(info.used_bytes) ? `, ${(info.used_bytes / GIB).toFixed(1)} GiB in use` : ''}.</p>
-      {resized && st.state === 'idle' && <p role="status">{resized} Reopen this tab to see the new size.</p>}
-      {st.state === 'done' && <p role="status">{st.message || `The disk is now ${st.target_gib} GiB.`} Reopen this tab to see the new size.</p>}
-      {st.state === 'failed' && <p role="alert">Could not resize the disk: {st.message}</p>}
-      {info.shrink_supported === false && info.shrink_unsupported_reason && (
-        <p className="opacity-70" data-testid="shrink-reason">{info.shrink_unsupported_reason}</p>
-      )}
-      {Array.isArray(info.shrink_blockers) && info.shrink_blockers.length > 0 && (
-        <ul className="opacity-70 list-disc ml-5" data-testid="shrink-blockers">
-          {info.shrink_blockers.map((b) => <li key={b}>{b}</li>)}
-        </ul>
-      )}
-      {!canResize ? (
-        <p className="opacity-70">No larger size fits in the free space on this computer.</p>
-      ) : (
-        <button className="mt-1 px-3 py-1 rounded border" onClick={openDialog}>
-          {info.shrink_supported ? 'Resize disk…' : 'Grow disk…'}
-        </button>
-      )}
-      {open && canResize && (
-        <div role="dialog" aria-label={shrinking ? 'Confirm shrink disk' : 'Confirm grow disk'} className="mt-2 p-3 border rounded text-left">
-          {options.length > 0 && (
-            <label className="block">
-              New disk size{' '}
-              <select value={options.includes(size) ? size : ''} onChange={(e) => { if (e.target.value) { setSize(Number(e.target.value)); setTicked(false); } }} aria-label="New disk size">
-                {!options.includes(size) && <option value="">Custom</option>}
-                {options.map((g) => <option key={g} value={g}>{g} GiB</option>)}
-              </select>
-            </label>
-          )}
-          {info.shrink_supported && (
-            <label className="block mt-1">
-              Size in GiB{' '}
-              <input type="number" step="1" min={min} max={max} value={Number.isFinite(size) ? size : ''} aria-label="Disk size in GiB"
-                onChange={(e) => { setSize(e.target.value === '' ? NaN : Number(e.target.value)); setTicked(false); }} />
-              <span className="opacity-70"> ({min} to {max})</span>
-            </label>
-          )}
-          {shrinking ? (
-            <div className="mt-2" data-testid="shrink-warning">
-              <p>
-                Now {info.current_gib} GiB. Shrinking takes about 5 to 15 minutes and the workspace is down meanwhile. Your data is kept.
-                Apps are recreated and their images are downloaded again. Changes made by hand inside an app container are not carried over.
-                The old disk is kept until you delete it.
-              </p>
-              <label className="block mt-1">
-                <input type="checkbox" checked={ticked} onChange={(e) => setTicked(e.target.checked)} /> I understand and want to shrink the disk
-              </label>
-            </div>
-          ) : (
-            <p className="mt-2">
-              Now {info.current_gib} GiB. The workspace restarts: terminals and running agent sessions are interrupted and
-              the page is unavailable for about 1 to 3 minutes. Your data is kept.
-              {info.shrink_supported ? '' : ' A disk cannot be made smaller later.'}
-            </p>
-          )}
-          {error && <p role="alert" className="mt-2">{error}</p>}
-          <button className="mt-2 mr-2 px-3 py-1 rounded border" disabled={busy || unsure || !sizeOk || (shrinking && !ticked)} onClick={start}>
-            {busy ? 'Starting…' : Number.isFinite(size) ? `${shrinking ? 'Shrink' : 'Grow'} to ${size} GiB and restart workspace` : 'Enter a disk size'}
-          </button>
-          <button className="mt-2 px-3 py-1 rounded border" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+      <UsageBar info={info} />
+      {resized && st.state === 'idle' && <p className="mt-2" role="status">{resized}</p>}
+      {st.state === 'done' && <p className="mt-2" role="status">{st.message || `The disk is now ${st.target_gib} GiB.`}</p>}
+      {st.state === 'failed' && <p className="mt-2" role="alert">Could not resize the disk: {st.message}</p>}
+
+      <div className="mt-4 p-3 border rounded" data-testid="disk-size-form">
+        <label className="block font-medium" htmlFor="disk-size-input">New disk size (GiB)</label>
+        <div className="flex items-center gap-2 mt-1">
+          <input id="disk-size-input" type="number" step="1" min={min} max={max} placeholder={String(options[0] ?? info.current_gib + 1)} value={typed ? size : ''}
+            aria-label="Disk size in GiB" className="w-28 px-2 py-1 rounded border bg-transparent"
+            onChange={(e) => { setSize(e.target.value === '' ? null : Number(e.target.value)); setTicked(false); setOpen(false); setError(''); }} />
+          <span className="opacity-70">GiB · now {info.current_gib}</span>
         </div>
+        {suggestions.length > 0 && (
+          <div className="mt-2 flex gap-2 flex-wrap" data-testid="disk-suggestions">
+            {suggestions.map((g) => (
+              <button key={g} type="button" className="px-2 py-0.5 rounded border" onClick={() => openForm(g)}>{g} GiB</button>
+            ))}
+          </div>
+        )}
+        <p className="mt-1 text-xs opacity-70">Bigger than now grows the disk; smaller shrinks it.{Number.isFinite(max) && max > info.current_gib ? ` Up to ${max} GiB fits on this computer.` : ''}</p>
+        {typed && !sizeOk && size !== info.current_gib && !blockedShrink && (
+          <p className="mt-1" role="alert">Pick a size from {min} to {max} GiB.</p>
+        )}
+        {blockedShrink && (
+          <p className="mt-1" role="alert" data-testid="shrink-reason">
+            Shrinking is not available right now{info.shrink_unsupported_reason && info.shrink_unsupported_reason !== 'Shrinking is not available right now.' ? `: ${info.shrink_unsupported_reason}` : ''}. See the details below.
+          </p>
+        )}
+        {!canResize && <p className="mt-1 opacity-70">No larger size fits in the free space on this computer.</p>}
+        {!open && (
+          <button className="mt-2 px-3 py-1 rounded border font-medium" disabled={!typed || !sizeOk || busy || unsure}
+            onClick={() => { setError(''); setTicked(false); setOpen(true); }}>
+            {typed && sizeOk ? `${verb} to ${size} GiB` : 'Enter a new size'}
+          </button>
+        )}
+        {open && typed && sizeOk && (
+          <div role="dialog" aria-label={shrinking ? 'Confirm shrink disk' : 'Confirm grow disk'} className="mt-2 text-left">
+            {shrinking ? (
+              <div data-testid="shrink-warning">
+                <p>
+                  Now {info.current_gib} GiB. Shrinking takes about 5 to 15 minutes and the workspace is down meanwhile. Your data is kept.
+                  Apps are recreated and their images are downloaded again. Changes made by hand inside an app container are not carried over.
+                  The old disk is kept until you delete it.
+                </p>
+                <label className="block mt-1">
+                  <input type="checkbox" checked={ticked} onChange={(e) => setTicked(e.target.checked)} /> I understand and want to shrink the disk
+                </label>
+              </div>
+            ) : (
+              <p>
+                Now {info.current_gib} GiB. The workspace restarts: terminals and running agent sessions are interrupted and
+                the page is unavailable for about 1 to 3 minutes. Your data is kept.
+              </p>
+            )}
+            {error && <p role="alert" className="mt-2">{error}</p>}
+            <button className="mt-2 mr-2 px-3 py-1 rounded border font-medium" disabled={busy || unsure || (shrinking && !ticked)} onClick={start}>
+              {busy ? 'Starting…' : `${verb} to ${size} GiB and restart workspace`}
+            </button>
+            <button className="mt-2 px-3 py-1 rounded border" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        )}
+        {!open && !prevAction && error && <p role="alert" className="mt-2">{error}</p>}
+      </div>
+
+      {info.shrink_supported === false && blockerCount > 0 && (
+        <details className="mt-3 opacity-80" data-testid="shrink-blockers">
+          <summary className="cursor-pointer">Why can't I make the disk smaller? ({blockerCount} {blockerCount === 1 ? 'reason' : 'reasons'})</summary>
+          <ul className="list-disc ml-5 mt-1">
+            {other.map((b) => <li key={b}>{b}</li>)}
+            {volumes.length > 0 && (
+              <li>
+                {volumes.length} data {volumes.length === 1 ? 'volume' : 'volumes'} created by your apps would be lost by a shrink.
+                Growing is not affected.
+                <ul className="list-disc ml-5 font-mono text-xs break-all">
+                  {volumes.map((v) => <li key={v} title={v}>{shortId(v)}</li>)}
+                </ul>
+              </li>
+            )}
+          </ul>
+        </details>
+      )}
+      {info.shrink_supported === false && blockerCount === 0 && info.shrink_unsupported_reason && (
+        <p className="mt-3 opacity-70" data-testid="shrink-reason-note">{info.shrink_unsupported_reason}</p>
       )}
       {previous && (
         <div className="mt-3 p-3 border rounded" data-testid="previous-disk">
