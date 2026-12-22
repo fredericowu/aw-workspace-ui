@@ -4,7 +4,7 @@ import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
 vi.mock('../auth', () => ({ apiFetch: vi.fn() }));
 vi.mock('../apiBase', () => ({ isWorkspaceSpa: () => false, workspaceSlug: () => null, centralApiUrl: (p) => p }));
 
-import DiskResizeControl from '../components/DiskResizeControl';
+import DiskResizeControl, { groupBlockers } from '../components/DiskResizeControl';
 import { fetchDiskInfo, requestDiskResize } from '../lib/aboutApi';
 
 const res = (body, { status = 200, type = 'application/json' } = {}) => ({
@@ -12,6 +12,12 @@ const res = (body, { status = 200, type = 'application/json' } = {}) => ({
 });
 const info = (over = {}) => ({ current_gib: 40, host_free_bytes: 500 * 1024 ** 3, options_gib: [80, 120], max_gib: 2048, status: { state: 'idle' }, ...over });
 
+
+// Type a size, press the primary button, land on the confirm step.
+const openConfirm = async (n, verb = 'Grow') => {
+  fireEvent.change(await screen.findByLabelText('Disk size in GiB'), { target: { value: String(n) } });
+  fireEvent.click(screen.getByText(`${verb} to ${n} GiB`));
+};
 
 beforeEach(() => { global.fetch = vi.fn(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -49,28 +55,54 @@ describe('DiskResizeControl', () => {
     global.fetch.mockResolvedValue(res('<html>', { type: 'text/html' }));
     render(<DiskResizeControl />);
     expect((await screen.findByTestId('disk-no-route')).textContent).toMatch(/not available in this version/);
-    expect(screen.queryByText('Grow disk…')).toBeNull();
+    expect(screen.queryByLabelText('Disk size in GiB')).toBeNull();
   });
 
-  it('loading is GET only; the picker lists only the offered sizes and nothing is sent until the confirm button', async () => {
-    global.fetch.mockResolvedValue(res(info()));
+  it('loading is GET only; the usage bar shows used, free and total; nothing is sent until the confirm button', async () => {
+    global.fetch.mockResolvedValue(res(info({ used_bytes: 38.3 * 1024 ** 3 })));
     render(<DiskResizeControl />);
-    fireEvent.click(await screen.findByText('Grow disk…'));
-    const sel = screen.getByLabelText('New disk size');
-    expect([...sel.options].map((o) => o.value)).toEqual(['80', '120']);
+    const bar = await screen.findByRole('progressbar');
+    expect(bar.getAttribute('aria-valuenow')).toBe('96');
+    expect(screen.getByTestId('disk-usage').textContent).toMatch(/38\.3 GiB used of 40 GiB/);
+    expect(screen.getByTestId('disk-usage').textContent).toMatch(/Free 1\.7 GiB/);
+    expect(screen.getByRole('note').textContent).toMatch(/nearly full/);
+    expect([...screen.getByTestId('disk-suggestions').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['80 GiB', '120 GiB']);
+    fireEvent.change(screen.getByLabelText('Disk size in GiB'), { target: { value: '80' } });
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(screen.getByText('Grow to 80 GiB'));
     expect(screen.getByText(/workspace restarts/)).toBeTruthy();
-    expect(screen.getByText(/cannot be made smaller/)).toBeTruthy();
-    expect(screen.queryByLabelText('Disk size in GiB')).toBeNull();
     expect(posts()).toHaveLength(0);
     fireEvent.click(screen.getByText('Cancel'));
     expect(posts()).toHaveLength(0);
   });
 
+  it('GROW is always the first thing on the page even when shrink is blocked', async () => {
+    global.fetch.mockResolvedValue(res(info({ shrink_supported: false, shrink_unsupported_reason: 'Shrinking is not available right now.', shrink_blockers: ['The volume "e9db2ed49d34cbf62dc58b02262975dca2bbe90a5073c0bad8c99fdfa2f78a26" would be lost by a shrink.'] })));
+    render(<DiskResizeControl />);
+    expect(await screen.findByLabelText('Disk size in GiB')).toBeTruthy();
+    const root = screen.getByTestId('disk-resize');
+    const html = root.innerHTML;
+    expect(html.indexOf('disk-size-form')).toBeLessThan(html.indexOf('shrink-blockers'));
+    expect(screen.getByTestId('shrink-blockers').hasAttribute('open')).toBe(false); // collapsed
+    expect(screen.getByTestId('shrink-blockers').textContent).toMatch(/1 data volume/);
+    expect(screen.getByTestId('shrink-blockers').textContent).not.toMatch(/e9db2ed49d34cbf62dc58b02262975dca2bbe90a5073c0bad8c99fdfa2f78a26/);
+    fireEvent.change(screen.getByLabelText('Disk size in GiB'), { target: { value: '80' } });
+    expect(screen.getByText('Grow to 80 GiB').disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText('Disk size in GiB'), { target: { value: '30' } });
+    expect(screen.getByTestId('shrink-reason').textContent).toMatch(/Shrinking is not available right now/);
+    expect(screen.getByText('Enter a new size').disabled).toBe(true);
+  });
+
+  it('groupBlockers folds per-volume sentences into a list', () => {
+    const g = groupBlockers(['A previous disk is kept.', 'The volume "abc" would be lost by a shrink.', 'The volume "def" would be lost by a shrink.']);
+    expect(g.volumes).toEqual(['abc', 'def']);
+    expect(g.other).toEqual(['A previous disk is kept.']);
+  });
+
   it('confirming POSTs the chosen size with confirm:true and shows progress', async () => {
     global.fetch.mockImplementation(async (_u, o) => (o?.method === 'POST' ? res({ ok: true }, { status: 202 }) : res(info())));
     render(<DiskResizeControl />);
-    fireEvent.click(await screen.findByText('Grow disk…'));
-    fireEvent.change(screen.getByLabelText('New disk size'), { target: { value: '120' } });
+    await openConfirm(120);
     fireEvent.click(screen.getByText('Grow to 120 GiB and restart workspace'));
     expect(await screen.findByTestId('disk-progress')).toBeTruthy();
     expect(screen.getByTestId('disk-progress').textContent).toContain('120 GiB');
@@ -81,7 +113,7 @@ describe('DiskResizeControl', () => {
   it('a refusal (400/409) shows the reason in the dialog and does not claim progress', async () => {
     global.fetch.mockImplementation(async (_u, o) => (o?.method === 'POST' ? res({ ok: false, message: 'Another operation is in progress.' }, { status: 409 }) : res(info())));
     render(<DiskResizeControl />);
-    fireEvent.click(await screen.findByText('Grow disk…'));
+    await openConfirm(80);
     fireEvent.click(screen.getByText('Grow to 80 GiB and restart workspace'));
     expect((await screen.findByRole('alert')).textContent).toBe('Another operation is in progress.');
     expect(screen.queryByTestId('disk-progress')).toBeNull();
@@ -94,7 +126,7 @@ describe('DiskResizeControl', () => {
       return res(posted ? info({ status: { state: 'running', phase: 'stopping', target_gib: 80 } }) : info());
     });
     render(<DiskResizeControl />);
-    fireEvent.click(await screen.findByText('Grow disk…'));
+    await openConfirm(80);
     fireEvent.click(screen.getByText('Grow to 80 GiB and restart workspace'));
     expect(await screen.findByTestId('disk-progress')).toBeTruthy();
   });
@@ -102,7 +134,7 @@ describe('DiskResizeControl', () => {
   it('a lost POST response with an idle status at the same size stays unknown (Desktop may still be preflighting)', async () => {
     global.fetch.mockImplementation(async (_u, o) => { if (o?.method === 'POST') throw new TypeError('x'); return res(info()); });
     render(<DiskResizeControl />);
-    fireEvent.click(await screen.findByText('Grow disk…'));
+    await openConfirm(80);
     fireEvent.click(screen.getByText('Grow to 80 GiB and restart workspace'));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/unknown whether the grow started/);
@@ -119,7 +151,7 @@ describe('DiskResizeControl', () => {
   };
   const confirmGrow = async () => {
     render(<DiskResizeControl />);
-    fireEvent.click(await screen.findByText('Grow disk…'));
+    await openConfirm(80);
     fireEvent.click(screen.getByText('Grow to 80 GiB and restart workspace'));
   };
 
@@ -138,8 +170,7 @@ describe('DiskResizeControl', () => {
       return res(info({ current_gib: 80, options_gib: [120], status: old }));
     });
     render(<DiskResizeControl />);
-    fireEvent.click(await screen.findByText('Grow disk…'));
-    fireEvent.change(screen.getByLabelText('New disk size'), { target: { value: '120' } });
+    await openConfirm(120);
     fireEvent.click(screen.getByText('Grow to 120 GiB and restart workspace'));
     expect((await screen.findByRole('alert')).textContent).toMatch(/unknown whether the grow started/);
     expect(posted).toBe(true);
@@ -182,7 +213,7 @@ describe('DiskResizeControl', () => {
     global.fetch.mockResolvedValue(res(info({ options_gib: [], grow_supported: false, grow_unsupported_reason: 'Not enforced on Windows.' })));
     render(<DiskResizeControl />);
     expect((await screen.findByTestId('disk-unsupported')).textContent).toBe('Not enforced on Windows.');
-    expect(screen.queryByText('Grow disk…')).toBeNull();
+    expect(screen.queryByLabelText('Disk size in GiB')).toBeNull();
   });
 
   it('a lost POST response and an unreachable status is unknown: no claim, no second confirm', async () => {
@@ -193,7 +224,7 @@ describe('DiskResizeControl', () => {
       return res(info());
     });
     render(<DiskResizeControl />);
-    fireEvent.click(await screen.findByText('Grow disk…'));
+    await openConfirm(80);
     fireEvent.click(screen.getByText('Grow to 80 GiB and restart workspace'));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/unknown whether the grow started/);
@@ -254,11 +285,11 @@ describe('DiskResizeControl', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Could not resize the disk: The disk could not be resized.');
   });
 
-  it('no offered size: no button, says why', async () => {
+  it('no offered size: no grow button, says why', async () => {
     global.fetch.mockResolvedValue(res(info({ options_gib: [] })));
     render(<DiskResizeControl />);
     expect(await screen.findByText(/No larger size fits/)).toBeTruthy();
-    expect(screen.queryByText('Grow disk…')).toBeNull();
+    expect(screen.getByText('Enter a new size').disabled).toBe(true);
   });
 });
 
@@ -266,19 +297,18 @@ describe('DiskResizeControl shrink and previous disk', () => {
   const posts = () => global.fetch.mock.calls.filter(([, o]) => o?.method === 'POST');
   const shrinkInfo = (over = {}) => info({ current_gib: 80, options_gib: [120], used_bytes: 20 * 1024 ** 3, min_gib: 30, shrink_supported: true, shrink_blockers: [], previous_disk: null, ...over });
 
-  it('without shrink_supported there is no size field and no previous-disk panel', async () => {
+  it('without shrink_supported a smaller size is refused with the reason and there is no previous-disk panel', async () => {
     global.fetch.mockResolvedValue(res(info()));
     render(<DiskResizeControl />);
-    fireEvent.click(await screen.findByText('Grow disk…'));
-    expect(screen.queryByLabelText('Disk size in GiB')).toBeNull();
+    fireEvent.change(await screen.findByLabelText('Disk size in GiB'), { target: { value: '20' } });
+    expect(screen.getByText('Enter a new size').disabled).toBe(true);
     expect(screen.queryByTestId('previous-disk')).toBeNull();
   });
 
   it('a shrink needs the tick box, shows the warnings, and POSTs confirm_shrink', async () => {
     global.fetch.mockImplementation(async (_u, o) => (o?.method === 'POST' ? res({ ok: true }, { status: 202 }) : res(shrinkInfo())));
     render(<DiskResizeControl />);
-    fireEvent.click(await screen.findByText('Resize disk…'));
-    fireEvent.change(screen.getByLabelText('Disk size in GiB'), { target: { value: '50' } });
+    await openConfirm(50, 'Shrink');
     const btn = screen.getByText('Shrink to 50 GiB and restart workspace');
     expect(btn.disabled).toBe(true);
     const warn = screen.getByTestId('shrink-warning').textContent;
@@ -296,12 +326,10 @@ describe('DiskResizeControl shrink and previous disk', () => {
   it('a size under min_gib or equal to the current one cannot be confirmed', async () => {
     global.fetch.mockResolvedValue(res(shrinkInfo()));
     render(<DiskResizeControl />);
-    fireEvent.click(await screen.findByText('Resize disk…'));
-    fireEvent.change(screen.getByLabelText('Disk size in GiB'), { target: { value: '20' } });
-    fireEvent.click(screen.getByRole('checkbox'));
-    expect(screen.getByText('Shrink to 20 GiB and restart workspace').disabled).toBe(true);
+    fireEvent.change(await screen.findByLabelText('Disk size in GiB'), { target: { value: '20' } });
+    expect(screen.getByText('Enter a new size').disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Disk size in GiB'), { target: { value: '80' } });
-    expect(screen.getByText('Grow to 80 GiB and restart workspace').disabled).toBe(true);
+    expect(screen.getByText('Enter a new size').disabled).toBe(true);
   });
 
   it('a lost POST after a shrink completed is recognised by the smaller size', async () => {
@@ -311,19 +339,20 @@ describe('DiskResizeControl shrink and previous disk', () => {
       return res(posted ? shrinkInfo({ current_gib: 50 }) : shrinkInfo());
     });
     render(<DiskResizeControl />);
-    fireEvent.click(await screen.findByText('Resize disk…'));
-    fireEvent.change(screen.getByLabelText('Disk size in GiB'), { target: { value: '50' } });
+    await openConfirm(50, 'Shrink');
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByText('Shrink to 50 GiB and restart workspace'));
     expect((await screen.findByRole('status')).textContent).toMatch(/The disk is now 50 GiB/);
   });
 
-  it('shows why a shrink is not offered, with the blockers', async () => {
-    global.fetch.mockResolvedValue(res(shrinkInfo({ shrink_supported: false, shrink_unsupported_reason: 'Shrinking is not available right now.', shrink_blockers: ['The volume "data" would be lost.'] })));
+  it('shows why a shrink is not offered, collapsed, with the blockers', async () => {
+    global.fetch.mockResolvedValue(res(shrinkInfo({ shrink_supported: false, shrink_unsupported_reason: 'Shrinking is not available right now.', shrink_blockers: ['The volume "data" would be lost by a shrink.', 'A previous disk is kept. Delete it or restore it first.'] })));
     render(<DiskResizeControl />);
-    expect((await screen.findByTestId('shrink-reason')).textContent).toMatch(/not available/);
-    expect(screen.getByTestId('shrink-blockers').textContent).toMatch(/volume "data"/);
-    expect(screen.queryByLabelText('Disk size in GiB')).toBeNull();
+    await screen.findByLabelText('Disk size in GiB');
+    const d = screen.getByTestId('shrink-blockers');
+    expect(d.textContent).toMatch(/2 reasons/);
+    expect(d.textContent).toMatch(/previous disk is kept/);
+    expect(d.textContent).toMatch(/1 data volume/);
   });
 
   it('lists the previous disk; Delete and Restore each need their own confirm and POST the action', async () => {
@@ -349,18 +378,17 @@ describe('DiskResizeControl shrink and previous disk', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Busy.');
   });
 
-  it('changing the size through the dropdown clears the shrink tick; a cleared field never reads NaN', async () => {
+  it('editing the size clears the shrink tick; a cleared field never reads NaN', async () => {
     global.fetch.mockResolvedValue(res(info({ current_gib: 80, options_gib: [120, 160], min_gib: 30, shrink_supported: true })));
     render(<DiskResizeControl />);
-    fireEvent.click(await screen.findByText('Resize disk…'));
-    fireEvent.change(screen.getByLabelText('Disk size in GiB'), { target: { value: '50' } });
+    await openConfirm(50, 'Shrink');
     fireEvent.click(screen.getByRole('checkbox'));
     expect(screen.getByRole('checkbox').checked).toBe(true);
-    fireEvent.change(screen.getByLabelText('New disk size'), { target: { value: '160' } });
     fireEvent.change(screen.getByLabelText('Disk size in GiB'), { target: { value: '40' } });
+    fireEvent.click(screen.getByText('Shrink to 40 GiB'));
     expect(screen.getByRole('checkbox').checked).toBe(false);
     fireEvent.change(screen.getByLabelText('Disk size in GiB'), { target: { value: '' } });
     expect(screen.queryByText(/NaN/)).toBeNull();
-    expect(screen.getByText('Enter a disk size').disabled).toBe(true);
+    expect(screen.getByText('Enter a new size').disabled).toBe(true);
   });
 });

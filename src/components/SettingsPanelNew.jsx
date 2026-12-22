@@ -27,7 +27,7 @@ import ErrorBoundary from './ErrorBoundary';
 import { listInstalledApps } from '../apps/appsApi';
 import { watchAppsList } from '../apps/watchAppsList';
 import { buildSettingsIndex, matchSettingsEntry } from '../lib/settingsSearch';
-import { ABOUT_SELECTION, DESKTOP_KEY, resolveSelection } from '../lib/settingsSelection';
+import { ABOUT_SELECTION, DESKTOP_DISK_KEY, resolveSelection } from '../lib/settingsSelection';
 import { probeDesktop } from '../lib/aboutApi';
 
 // About sits above the General group as its own top-level topic and is the
@@ -35,7 +35,7 @@ import { probeDesktop } from '../lib/aboutApi';
 const ABOUT_SECTION = { key: 'about', label: 'About', description: 'Workspace version, update, and machine resources.' };
 
 // AW Desktop sits right under About. Shown only when the desktop loopback bridge answers (never in a browser or a hosted workspace).
-const DESKTOP_SECTION = { key: DESKTOP_KEY, label: 'AW Desktop', description: 'Settings of the desktop app: the workspace machine and its disk.' };
+const DESKTOP_DISK_SECTION = { key: DESKTOP_DISK_KEY, label: 'Disk', description: 'AW Desktop disk: how full the workspace machine is, and grow or shrink its size.' };
 
 // Settings divider limits (wide layout only).
 const NAV_DEFAULT = 224;
@@ -202,7 +202,7 @@ function NavDivider({ width, onWidth, container }) {
 // already open changes the nonce even though `selection` itself is
 // identical, which is what makes the effect below fire again.
 export default function SettingsPanelNew({ initialTarget } = {}) {
-  const [expanded, setExpanded] = useState({ general: true, apps: true });
+  const [expanded, setExpanded] = useState({ general: true, apps: true, desktop: true });
   const [rawSelection, setSelection] = useState(() => initialTarget?.selection || DEFAULT_SELECTION);
   const [apps, setApps] = useState([]);
   const [appsLoaded, setAppsLoaded] = useState(false);
@@ -268,12 +268,12 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
   );
   // The AW Desktop row exists only once the probe answered; a pending probe still resolves the selection (below).
   const allSections = useMemo(
-    () => (desktop ? [ABOUT_SECTION, DESKTOP_SECTION, ...GENERAL_SECTIONS] : [ABOUT_SECTION, ...GENERAL_SECTIONS]),
+    () => (desktop ? [ABOUT_SECTION, DESKTOP_DISK_SECTION, ...GENERAL_SECTIONS] : [ABOUT_SECTION, ...GENERAL_SECTIONS]),
     [desktop]
   );
   const selectedSection = useMemo(
     () => (selection.group === 'general'
-      ? (selection.key === DESKTOP_KEY ? DESKTOP_SECTION : allSections.find((s) => s.key === selection.key))
+      ? (selection.key === DESKTOP_DISK_KEY ? DESKTOP_DISK_SECTION : allSections.find((s) => s.key === selection.key))
       : null),
     [selection, allSections]
   );
@@ -309,7 +309,7 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
     ? GENERAL_SECTIONS.filter((s) => matchHints.has(`general:${s.key}`))
     : GENERAL_SECTIONS;
   const aboutVisible = !searching || matchHints.has('general:about');
-  const desktopVisible = !!desktop && (!searching || matchHints.has(`general:${DESKTOP_KEY}`));
+  const desktopVisible = !!desktop && (!searching || matchHints.has(`general:${DESKTOP_DISK_KEY}`));
   const visibleApps = searching ? apps.filter((a) => matchHints.has(`apps:${a.slug}`)) : apps;
 
   // Auto-expand both groups while searching so a match is never hidden behind
@@ -317,7 +317,7 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
   // clearing the query would leave whatever collapse state search forced
   // instead of restoring what the user had before (A12). toggleGroup keeps
   // writing `expanded` directly, untouched by search.
-  const effectiveExpanded = searching ? { general: true, apps: true } : expanded;
+  const effectiveExpanded = searching ? { general: true, apps: true, desktop: true } : expanded;
 
   const noResults = searching && !aboutVisible && !desktopVisible && visibleSections.length === 0 && visibleApps.length === 0;
 
@@ -361,22 +361,34 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
         )}
 
         {desktopVisible && (
-          <button
-            onClick={() => select('general', DESKTOP_KEY)}
-            className={`w-full flex items-center gap-2 px-3 ${rowPad} ${rowText} font-medium text-left transition-colors ${
-              !isNarrow && selection.group === 'general' && selection.key === DESKTOP_KEY
-                ? 'bg-[var(--color-accent)]/15 text-[var(--color-accent)]'
-                : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-white/5 active:bg-white/10'
-            }`}
-          >
-            <span className="flex-1 truncate">{DESKTOP_SECTION.label}</span>
-            {searching && matchHints.get(`general:${DESKTOP_KEY}`) && (
-              <span data-testid="settings-search-hint" className="text-[9px] italic text-[var(--color-text-muted)] shrink-0">
-                {matchHints.get(`general:${DESKTOP_KEY}`)}
-              </span>
+          <div className="mb-1" data-testid="desktop-group">
+            <button
+              onClick={() => toggleGroup('desktop')}
+              aria-expanded={effectiveExpanded.desktop}
+              className="w-full flex items-center gap-1.5 px-3 py-1.5 text-[11px] uppercase tracking-wider font-semibold text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+            >
+              <ChevronDown open={effectiveExpanded.desktop} />
+              AW Desktop
+            </button>
+            {effectiveExpanded.desktop && (
+              <button
+                onClick={() => select('general', DESKTOP_DISK_KEY)}
+                className={`w-full flex items-center gap-2 pl-7 pr-3 ${rowPad} ${rowText} text-left transition-colors ${
+                  !isNarrow && selection.group === 'general' && selection.key === DESKTOP_DISK_KEY
+                    ? 'bg-[var(--color-accent)]/15 text-[var(--color-accent)]'
+                    : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-white/5 active:bg-white/10'
+                }`}
+              >
+                <span className="flex-1 truncate">{DESKTOP_DISK_SECTION.label}</span>
+                {searching && matchHints.get(`general:${DESKTOP_DISK_KEY}`) && (
+                  <span data-testid="settings-search-hint" className="text-[9px] italic text-[var(--color-text-muted)] shrink-0">
+                    {matchHints.get(`general:${DESKTOP_DISK_KEY}`)}
+                  </span>
+                )}
+                {isNarrow && <span className="text-[var(--color-text-muted)] shrink-0 rotate-180"><BackChevron /></span>}
+              </button>
             )}
-            {isNarrow && <span className="text-[var(--color-text-muted)] shrink-0 rotate-180"><BackChevron /></span>}
-          </button>
+          </div>
         )}
 
         {/* General group — hidden entirely (not just collapsed) when a search
@@ -503,7 +515,7 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
             (selectedSection.key === 'observability' && <ObservabilityTab />) ||
             (selectedSection.key === 'skills' && <SkillsSection />) ||
             (selectedSection.key === 'about' && <AboutTab />) ||
-            (selectedSection.key === DESKTOP_KEY && (desktop ? <DesktopTab /> : <p className="p-4 text-sm opacity-70">Loading…</p>)) ||
+            (selectedSection.key === DESKTOP_DISK_KEY && (desktop ? <DesktopTab /> : <p className="p-4 text-sm opacity-70">Loading…</p>)) ||
             (selectedSection.key === 'aw' && <AwConfigTab />) ||
             (selectedSection.key === 'tcp-proxy' && <TcpProxyTab />) ||
             (selectedSection.key === 'workspace-vpn' && <VpnTab />) ||

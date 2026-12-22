@@ -30,8 +30,8 @@ describe('resolveSelection', () => {
 describe('resolveSelection: AW Desktop', () => {
   const sel = { group: 'general', key: 'aw-desktop' };
   it('keeps it while the probe is pending and when the bridge answered', () => {
-    expect(resolveSelection(sel, keys, apps, true, undefined)).toBe(sel);
-    expect(resolveSelection(sel, keys, apps, true, { kind: 'aw-desktop' })).toBe(sel);
+    expect(resolveSelection(sel, keys, apps, true, undefined)).toEqual({ group: 'general', key: 'aw-desktop-disk' }); // old key = its Disk subitem
+    expect(resolveSelection(sel, keys, apps, true, { kind: 'aw-desktop' })).toEqual({ group: 'general', key: 'aw-desktop-disk' });
   });
   it('falls back to About when there is no bridge', () => {
     expect(resolveSelection(sel, keys, apps, true, null)).toEqual(ABOUT_SELECTION);

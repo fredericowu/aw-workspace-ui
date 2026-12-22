@@ -30,8 +30,21 @@ describe('SettingsPanelNew: AW Desktop', () => {
     const n = names();
     expect(n.indexOf('About')).toBeLessThan(n.indexOf('AW Desktop'));
     expect(n.indexOf('AW Desktop')).toBeLessThan(n.indexOf('General'));
-    fireEvent.click(screen.getByRole('button', { name: 'AW Desktop' }));
+    expect(n.indexOf('AW Desktop')).toBeLessThan(n.indexOf('Disk'));
+    expect(n.indexOf('Disk')).toBeLessThan(n.indexOf('General'));
+    fireEvent.click(screen.getByRole('button', { name: 'Disk' }));
     expect(await screen.findByTestId('desktop-tab-stub')).toBeTruthy();
+  });
+
+  it('AW Desktop is a collapsible tree header: clicking it hides and shows Disk', async () => {
+    probeDesktop.mockResolvedValue({ kind: 'aw-desktop' });
+    render(<SettingsPanelNew />);
+    const head = await screen.findByRole('button', { name: 'AW Desktop' });
+    expect(head.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(head);
+    expect(screen.queryByRole('button', { name: 'Disk' })).toBeNull();
+    fireEvent.click(head);
+    expect(screen.getByRole('button', { name: 'Disk' })).toBeTruthy();
   });
 
   it('is absent without the bridge (browser, hosted workspace)', async () => {
