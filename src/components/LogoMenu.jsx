@@ -7,6 +7,7 @@ import { apiFetch, wsUrl, notifyWsAuthFailed } from '../auth';
 import { apiUrl } from '../apiBase';
 import AppSlot from '../apps/AppSlot';
 import { GITHUB_PRS_PATH, GITHUB_REFRESH_PATH, GITHUB_STREAM_PATH } from '../lib/githubApi';
+import { probeDesktop, requestDesktopShutdown } from '../lib/aboutApi';
 import { installWindowKbdSync, originForIframeSrc } from '../lib/appIframeKbd';
 
 /**
@@ -203,6 +204,23 @@ export default function LogoMenu({
   const componentsPanelRef = useSubmenuFit(submenu === 'components');
   const rootRef = useRef(null);
   const closeTimer = useRef(null);
+
+  // Shutdown exists only inside AW Desktop: probe its loopback bridge each time the menu opens (cheap, same-origin).
+  // Cloud, BYOD and plain-browser hosts answer with the SPA fallback, so the probe is null and nothing renders.
+  const [isDesktop, setIsDesktop] = useState(false);
+  const [shutdownStep, setShutdownStep] = useState('idle'); // 'idle' | 'confirm' | 'busy' | 'failed'
+  useEffect(() => {
+    if (!open) { setShutdownStep('idle'); return undefined; }
+    let live = true;
+    probeDesktop().then((d) => { if (live) setIsDesktop(!!d); });
+    return () => { live = false; };
+  }, [open]);
+  const doShutdown = async () => {
+    setShutdownStep('busy');
+    const r = await requestDesktopShutdown();
+    // 202 = the app is quitting; keep the busy state until the window goes away.
+    if (r.status !== 202) setShutdownStep('failed');
+  };
 
   // Keep the "Open <repo> in VSCode" popup (window.open, not an iframe — see
   // openRepoInCodeServer below) in sync with the "suppress on-screen
@@ -796,6 +814,46 @@ export default function LogoMenu({
             </svg>
             <span className="text-[13px]">Log Out</span>
           </button>
+
+          {/* Shutdown: AW Desktop only, always the last row. Inline two-step confirm (window.confirm is a no-op in some embedded hosts). */}
+          {isDesktop && (
+            shutdownStep === 'idle' ? (
+              <button
+                onClick={() => setShutdownStep('confirm')}
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-white/[0.06] cursor-pointer text-left text-[var(--color-text-muted)] hover:text-[var(--color-danger)]"
+                aria-label="Shutdown"
+              >
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M12 2v10" /><path d="M18.4 6.6a9 9 0 11-12.8 0" />
+                </svg>
+                <span className="text-[13px]">Shutdown</span>
+              </button>
+            ) : (
+              <div className="px-2 py-1.5" role="group" aria-label="Confirm shutdown">
+                <div className="text-[12px] text-[var(--color-text-muted)] mb-1.5">
+                  {shutdownStep === 'failed'
+                    ? 'Could not shut down. Quit AW Desktop from the app menu instead.'
+                    : 'Stop the workspace engine and quit AW Desktop?'}
+                </div>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={doShutdown}
+                    disabled={shutdownStep === 'busy'}
+                    className="flex-1 px-2 py-1 rounded text-[12px] cursor-pointer bg-[var(--color-danger)] text-white disabled:opacity-60"
+                  >
+                    {shutdownStep === 'busy' ? 'Shutting down…' : shutdownStep === 'failed' ? 'Try again' : 'Shut down'}
+                  </button>
+                  <button
+                    onClick={() => setShutdownStep('idle')}
+                    disabled={shutdownStep === 'busy'}
+                    className="flex-1 px-2 py-1 rounded text-[12px] cursor-pointer hover:bg-white/[0.06] text-[var(--color-text-primary)] disabled:opacity-60"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )
+          )}
         </div>
       )}
 

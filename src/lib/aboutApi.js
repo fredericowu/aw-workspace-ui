@@ -138,6 +138,21 @@ export async function requestPreviousDisk(action) {
   }
 }
 
+/** Asks aw-desktop to stop the local engine and quit the app. Resolves `{ status, body }`; 202 = accepted (the app is
+ *  about to go away). Anything else, including 0 (no answer) and 404 (an older desktop), means it did not start. */
+export async function requestDesktopShutdown() {
+  try {
+    const res = await fetch('/desktop/v1/shutdown', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ confirm: true }),
+    });
+    return { status: res.status, body: await res.json().catch(() => ({})) };
+  } catch {
+    return { status: 0, body: {} };
+  }
+}
+
 export function cloudSlug() {
   return isWorkspaceSpa() ? workspaceSlug() : null;
 }
