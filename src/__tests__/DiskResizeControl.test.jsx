@@ -286,7 +286,7 @@ describe('DiskResizeControl', () => {
   });
 
   it('no offered size: no grow button, says why', async () => {
-    global.fetch.mockResolvedValue(res(info({ options_gib: [] })));
+    global.fetch.mockResolvedValue(res(info({ options_gib: [], host_free_bytes: 5 * 1024 ** 3 })));
     render(<DiskResizeControl />);
     expect(await screen.findByText(/No larger size fits/)).toBeTruthy();
     expect(screen.getByText('Enter a new size').disabled).toBe(true);
