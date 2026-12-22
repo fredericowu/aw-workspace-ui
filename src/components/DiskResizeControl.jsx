@@ -110,7 +110,7 @@ export default function DiskResizeControl({ wrap = (c) => c }) {
   const { min, max } = sizeBounds(info);
   const shrinking = Number.isFinite(size) && size < info.current_gib;
   const sizeOk = Number.isInteger(size) && size >= min && size <= max && size !== info.current_gib;
-  const canResize = options.length > 0 || (info.shrink_supported && max >= min && max > 0);
+  const canResize = options.length > 0 || max > info.current_gib || (info.shrink_supported && max >= min && max > 0);
 
   // After a lost POST: only affirmative evidence about THIS attempt counts. A terminal result left over from an
   // earlier resize, or an idle snapshot taken while Desktop is still preflighting, proves nothing.

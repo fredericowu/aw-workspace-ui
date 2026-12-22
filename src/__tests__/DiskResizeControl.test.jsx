@@ -293,6 +293,16 @@ describe('DiskResizeControl', () => {
   });
 });
 
+describe('DiskResizeControl: free space', () => {
+  it('does not claim nothing fits when the bridge lists no quick sizes but the typed bound allows growth', async () => {
+    global.fetch = vi.fn().mockResolvedValue(res(info({ options_gib: [], host_free_bytes: 45 * 1024 ** 3 })));
+    render(<DiskResizeControl />);
+    await screen.findByLabelText('Disk size in GiB');
+    expect(screen.queryByText(/No larger size fits/)).toBeNull();
+    expect(screen.getByText(/Up to 75 GiB fits/)).toBeTruthy();
+  });
+});
+
 describe('DiskResizeControl shrink and previous disk', () => {
   const posts = () => global.fetch.mock.calls.filter(([, o]) => o?.method === 'POST');
   const shrinkInfo = (over = {}) => info({ current_gib: 80, options_gib: [120], used_bytes: 20 * 1024 ** 3, min_gib: 30, shrink_supported: true, shrink_blockers: [], previous_disk: null, ...over });
