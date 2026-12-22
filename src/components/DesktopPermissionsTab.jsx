@@ -27,7 +27,12 @@ export default function DesktopPermissionsTab() {
     setChecking(true);
     const r = await fetchDesktopPermissions();
     setChecking(false);
-    if (r === undefined) { setFailed(true); return; }
+    // A failed re-check must not leave the last answer on screen as if it were current.
+    if (r === undefined) {
+      setFailed(true);
+      setSnap((prev) => (prev && Array.isArray(prev.rows) ? { ...prev, rows: prev.rows.map((row) => ({ ...row, status: 'unknown' })) } : prev));
+      return;
+    }
     setFailed(false);
     setSnap(r);
   }, []);
