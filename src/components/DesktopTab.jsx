@@ -4,9 +4,9 @@ import DiskResizeControl from './DiskResizeControl';
 
 export default function DesktopTab() {
   return (
-    <div className="p-4 max-w-3xl" data-testid="desktop-tab">
-      <h2 className="text-sm font-semibold mb-1">Disk</h2>
-      <p className="text-xs opacity-70 mb-3">The disk of the machine this workspace runs on. Apps and downloads live here.</p>
+    <div className="p-6" data-testid="desktop-tab" style={{ maxWidth: 800 }}>
+      <h2 style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-.01em', margin: '0 0 4px', color: 'var(--color-text-primary)' }}>Disk</h2>
+      <p style={{ fontSize: 13.5, margin: '0 0 20px', color: 'var(--color-text-secondary)' }}>The disk of the machine this workspace runs on. Apps and downloads live here.</p>
       <DiskResizeControl />
     </div>
   );
