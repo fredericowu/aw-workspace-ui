@@ -56,9 +56,9 @@
 .disk-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--color-text-primary) 8%, transparent); }
 .disk-btn:active:not(:disabled) { transform: translateY(1px); }
 .disk-btn:disabled { opacity: .4; cursor: not-allowed; }
-.disk-btn-primary { color: #1a1206; border-color: transparent; background: linear-gradient(180deg, var(--color-accent), var(--color-accent-hover)); box-shadow: 0 4px 14px color-mix(in srgb, var(--color-accent) 35%, transparent); }
+.disk-btn-primary { color: var(--color-bg-primary); border-color: transparent; background: linear-gradient(180deg, var(--color-accent), var(--color-accent-hover)); box-shadow: 0 4px 14px color-mix(in srgb, var(--color-accent) 35%, transparent); }
 .disk-btn-primary:hover:not(:disabled) { background: linear-gradient(180deg, var(--color-accent-hover), var(--color-accent-hover)); }
-.disk-btn-primary.shrink { background: linear-gradient(180deg, #fbbf24, var(--dk-warn)); box-shadow: 0 4px 14px rgba(245,158,11,.3); }
+.disk-btn-primary.shrink { color: #1a1206; background: linear-gradient(180deg, #fbbf24, var(--dk-warn)); box-shadow: 0 4px 14px rgba(245,158,11,.3); }
 .disk-btn-danger { color: var(--dk-bad); border-color: color-mix(in srgb, var(--dk-bad) 50%, transparent); }
 
 /* confirm */
@@ -86,7 +86,6 @@
 .disk-details[open] summary::before { transform: rotate(90deg); }
 .disk-details summary:hover { color: var(--color-text-primary); }
 .disk-details-body { padding: 0 0 16px; color: var(--color-text-secondary); font-size: 13px; }
-.disk-details-body p { margin: 0 0 8px; }
 .disk-details-body ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
 .disk-id-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .disk-id-chip { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, var(--color-text-primary) 7%, transparent); border: 1px solid var(--color-border); color: var(--color-text-secondary); }
