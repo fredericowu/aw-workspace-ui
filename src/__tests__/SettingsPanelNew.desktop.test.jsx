@@ -8,6 +8,7 @@ vi.mock('../apps/appsApi', () => ({
 }));
 vi.mock('../components/AppConfigBody', () => ({ default: () => <div /> }));
 vi.mock('../components/DesktopTab', () => ({ default: () => <div data-testid="desktop-tab-stub" /> }));
+vi.mock('../components/DesktopPermissionsTab', () => ({ default: () => <div data-testid="desktop-permissions-stub" /> }));
 vi.mock('../lib/aboutApi', async (orig) => ({ ...(await orig()), probeDesktop: vi.fn() }));
 
 import { probeDesktop } from '../lib/aboutApi';
@@ -82,5 +83,22 @@ describe('SettingsPanelNew: AW Desktop', () => {
     expect(screen.getByRole('button', { name: /AW Desktop/ })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Search settings'), { target: { value: 'zzzz' } });
     expect(screen.queryByRole('button', { name: /AW Desktop/ })).toBeNull();
+  });
+
+  it('Permissions is the second AW Desktop subitem and opens its tab', async () => {
+    probeDesktop.mockResolvedValue({ kind: 'aw-desktop' });
+    render(<SettingsPanelNew />);
+    await screen.findByRole('button', { name: 'AW Desktop' });
+    const n = names();
+    expect(n.indexOf('Disk')).toBeLessThan(n.indexOf('Permissions'));
+    expect(n.indexOf('Permissions')).toBeLessThan(n.indexOf('General'));
+    fireEvent.click(screen.getByRole('button', { name: 'Permissions' }));
+    await screen.findByTestId('desktop-permissions-stub');
+  });
+  it('has no Permissions row without the bridge', async () => {
+    probeDesktop.mockResolvedValue(null);
+    render(<SettingsPanelNew />);
+    await screen.findByRole('button', { name: 'About' });
+    expect(screen.queryByRole('button', { name: 'Permissions' })).toBeNull();
   });
 });

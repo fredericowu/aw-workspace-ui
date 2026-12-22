@@ -20,6 +20,7 @@ import ObservabilityTab from './ObservabilityTab';
 import SkillsSection from './SkillsSection';
 import AboutTab from './AboutTab';
 import DesktopTab from './DesktopTab';
+import DesktopPermissionsTab from './DesktopPermissionsTab';
 import LegacySettingsTab from './LegacySettingsTab';
 import AppConfigBody from './AppConfigBody';
 import AppIcon from './AppIcon';
@@ -27,7 +28,7 @@ import ErrorBoundary from './ErrorBoundary';
 import { listInstalledApps } from '../apps/appsApi';
 import { watchAppsList } from '../apps/watchAppsList';
 import { buildSettingsIndex, matchSettingsEntry } from '../lib/settingsSearch';
-import { ABOUT_SELECTION, DESKTOP_DISK_KEY, resolveSelection } from '../lib/settingsSelection';
+import { ABOUT_SELECTION, DESKTOP_DISK_KEY, DESKTOP_PERMISSIONS_KEY, resolveSelection } from '../lib/settingsSelection';
 import { probeDesktop } from '../lib/aboutApi';
 
 // About sits above the General group as its own top-level topic and is the
@@ -35,6 +36,7 @@ import { probeDesktop } from '../lib/aboutApi';
 const ABOUT_SECTION = { key: 'about', label: 'About', description: 'Workspace version, update, and machine resources.' };
 
 // AW Desktop sits right under About. Shown only when the desktop loopback bridge answers (never in a browser or a hosted workspace).
+const DESKTOP_PERMISSIONS_SECTION = { key: DESKTOP_PERMISSIONS_KEY, label: 'Permissions', description: 'AW Desktop permissions: which macOS access is granted or missing, and ask again.' };
 const DESKTOP_DISK_SECTION = { key: DESKTOP_DISK_KEY, label: 'Disk', description: 'AW Desktop disk: how full the workspace machine is, and grow or shrink its size.' };
 
 // Settings divider limits (wide layout only).
@@ -268,12 +270,12 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
   );
   // The AW Desktop row exists only once the probe answered; a pending probe still resolves the selection (below).
   const allSections = useMemo(
-    () => (desktop ? [ABOUT_SECTION, DESKTOP_DISK_SECTION, ...GENERAL_SECTIONS] : [ABOUT_SECTION, ...GENERAL_SECTIONS]),
+    () => (desktop ? [ABOUT_SECTION, DESKTOP_DISK_SECTION, DESKTOP_PERMISSIONS_SECTION, ...GENERAL_SECTIONS] : [ABOUT_SECTION, ...GENERAL_SECTIONS]),
     [desktop]
   );
   const selectedSection = useMemo(
     () => (selection.group === 'general'
-      ? (selection.key === DESKTOP_DISK_KEY ? DESKTOP_DISK_SECTION : allSections.find((s) => s.key === selection.key))
+      ? (selection.key === DESKTOP_DISK_KEY ? DESKTOP_DISK_SECTION : selection.key === DESKTOP_PERMISSIONS_KEY ? DESKTOP_PERMISSIONS_SECTION : allSections.find((s) => s.key === selection.key))
       : null),
     [selection, allSections]
   );
@@ -309,7 +311,7 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
     ? GENERAL_SECTIONS.filter((s) => matchHints.has(`general:${s.key}`))
     : GENERAL_SECTIONS;
   const aboutVisible = !searching || matchHints.has('general:about');
-  const desktopVisible = !!desktop && (!searching || matchHints.has(`general:${DESKTOP_DISK_KEY}`));
+  const desktopVisible = !!desktop && (!searching || matchHints.has(`general:${DESKTOP_DISK_KEY}`) || matchHints.has(`general:${DESKTOP_PERMISSIONS_KEY}`));
   const visibleApps = searching ? apps.filter((a) => matchHints.has(`apps:${a.slug}`)) : apps;
 
   // Auto-expand both groups while searching so a match is never hidden behind
@@ -370,24 +372,25 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
               <ChevronDown open={effectiveExpanded.desktop} />
               AW Desktop
             </button>
-            {effectiveExpanded.desktop && (
+            {effectiveExpanded.desktop && [DESKTOP_DISK_SECTION, DESKTOP_PERMISSIONS_SECTION].map((sec) => (
               <button
-                onClick={() => select('general', DESKTOP_DISK_KEY)}
+                key={sec.key}
+                onClick={() => select('general', sec.key)}
                 className={`w-full flex items-center gap-2 pl-7 pr-3 ${rowPad} ${rowText} text-left transition-colors ${
-                  !isNarrow && selection.group === 'general' && selection.key === DESKTOP_DISK_KEY
+                  !isNarrow && selection.group === 'general' && selection.key === sec.key
                     ? 'bg-[var(--color-accent)]/15 text-[var(--color-accent)]'
                     : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-white/5 active:bg-white/10'
                 }`}
               >
-                <span className="flex-1 truncate">{DESKTOP_DISK_SECTION.label}</span>
-                {searching && matchHints.get(`general:${DESKTOP_DISK_KEY}`) && (
+                <span className="flex-1 truncate">{sec.label}</span>
+                {searching && matchHints.get(`general:${sec.key}`) && (
                   <span data-testid="settings-search-hint" className="text-[9px] italic text-[var(--color-text-muted)] shrink-0">
-                    {matchHints.get(`general:${DESKTOP_DISK_KEY}`)}
+                    {matchHints.get(`general:${sec.key}`)}
                   </span>
                 )}
                 {isNarrow && <span className="text-[var(--color-text-muted)] shrink-0 rotate-180"><BackChevron /></span>}
               </button>
-            )}
+            ))}
           </div>
         )}
 
@@ -516,6 +519,7 @@ export default function SettingsPanelNew({ initialTarget } = {}) {
             (selectedSection.key === 'skills' && <SkillsSection />) ||
             (selectedSection.key === 'about' && <AboutTab />) ||
             (selectedSection.key === DESKTOP_DISK_KEY && (desktop ? <DesktopTab /> : <p className="p-4 text-sm opacity-70">Loading…</p>)) ||
+            (selectedSection.key === DESKTOP_PERMISSIONS_KEY && (desktop ? <DesktopPermissionsTab /> : <p className="p-4 text-sm opacity-70">Loading…</p>)) ||
             (selectedSection.key === 'aw' && <AwConfigTab />) ||
             (selectedSection.key === 'tcp-proxy' && <TcpProxyTab />) ||
             (selectedSection.key === 'workspace-vpn' && <VpnTab />) ||
