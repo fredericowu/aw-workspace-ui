@@ -89,4 +89,15 @@ describe('DesktopPermissionsTab', () => {
     render(<DesktopPermissionsTab />);
     await waitFor(() => screen.getByText(/does not include the input helper/));
   });
+
+  it('a failed re-check shows the rows as Unknown, not the stale answer', async () => {
+    global.fetch.mockResolvedValueOnce(res(snap('granted', 'granted')));
+    render(<DesktopPermissionsTab />);
+    await waitFor(() => expect(screen.getByTestId('perm-status-screen').textContent).toBe('Granted'));
+    global.fetch.mockRejectedValueOnce(new TypeError('bridge down'));
+    fireEvent.click(screen.getByText('Check now'));
+    await waitFor(() => screen.getByRole('alert'));
+    expect(screen.getByTestId('perm-status-accessibility').textContent).toBe('Unknown');
+    expect(screen.getByTestId('perm-status-screen').textContent).toBe('Unknown');
+  });
 });
