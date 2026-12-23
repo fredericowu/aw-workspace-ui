@@ -1412,7 +1412,7 @@ function AuthenticatedApp() {
           9998/9999 notification + modal overlays. */}
       <div className="relative z-[9990] flex items-center px-3 py-1.5 bg-[var(--color-bg-header)] border-b border-[var(--color-border)] shrink-0">
         <div className="flex items-center gap-4 shrink-0">
-          {/* Logo — "❯ aw ⌄" wordmark + account dropdown (Direção B: Signal
+          {/* Logo — "❯ aw ⌄" wordmark + account dropdown (Direction B: Signal
               Amber identity). Console/Settings/Log Out moved here from the
               profile drawer, which is now notifications-only; the former
               "Workspace" nav button's contents (Repos/Components/apps) are

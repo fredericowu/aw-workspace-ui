@@ -29,7 +29,7 @@ function installedAppId(app) {
 /**
  * Full-screen "Mission Control" App Launcher — replaces the old Apps
  * hover-popover with a live-tile grid (ported from the UX-Proto
- * `aw-redesign` prototype's AppLauncher.js, Direção B: Signal Amber pass).
+ * `aw-redesign` prototype's AppLauncher.js, Direction B: Signal Amber pass).
  * Each app is a large tile shaped like a real screen (16:10); running apps
  * get an animated sheen + LIVE badge, stopped apps read dimmed. Data wiring
  * is unchanged — same `workspaceApps`/`components` props AppsNav.jsx always
@@ -122,18 +122,18 @@ export default function AppLauncher({ workspaceApps, components, onOpenApp, onOp
   useEffect(() => () => { alive.current = false; }, []);
 
   // ── iPhone: the OS keyboard never appears, but search still works ────────
-  // Frederico's rule, verbatim: "enquanto aquele ícone de suppress estiver
-  // ativo, o teclado do iPhone nunca deve aparecer, essa é a regra." That
+  // Frederico's rule, verbatim: "as long as that suppress icon is
+  // active, the iPhone keyboard must never appear, that is the rule." That
   // constrains the OS KEYBOARD — not the field. The first cut read it as
-  // "block the field entirely" and he came back off a real iPhone with "ele
-  // nem deixa eu entrar no campo de busca, nao consigo buscar": search was
+  // "block the field entirely" and he came back off a real iPhone with "it
+  // won't even let me into the search field, I can't search": search was
   // simply dead for anyone without a Bluetooth keyboard.
   //
   // A later cut then over-corrected the other way, popping the in-app virtual
   // keyboard on tap — same mistake in a new costume. Whoever turns suppression
   // on HAS a Bluetooth keyboard; that is why they turned it on. They want zero
-  // keyboards on screen: "eu to com o teclado bluetooth, por isso eu quero dar
-  // o supress... nao quero ver o teclado virtual que criamos".
+  // keyboards on screen: "I have the bluetooth keyboard on, that is why I want to turn
+  // on suppress... I don't want to see the virtual keyboard we built".
   //
   // So while the top-bar suppress toggle is on, the real input stays
   // unfocusable and untappable (lib/suppressedTextInput.js) — that is what

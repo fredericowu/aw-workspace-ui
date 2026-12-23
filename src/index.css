@@ -314,7 +314,7 @@ button, [role="button"] { cursor: pointer; }
 
 /* ---------------- App Launcher ("Mission Control" grid) ----------------- */
 /* applt-* classes come from src/components/AppLauncher.jsx — ported from the
-   UX-Proto aw-redesign prototype's AppLauncher.js (Direção B: Signal Amber
+   UX-Proto aw-redesign prototype's AppLauncher.js (Direction B: Signal Amber
    pass). Per-app `--tile` colors are a local, decorative-only wash; every
    chrome element (title accent, hover glow, sheen, LIVE badge, close
    button) stays on the shared --color-launcher-amber tokens so the launcher

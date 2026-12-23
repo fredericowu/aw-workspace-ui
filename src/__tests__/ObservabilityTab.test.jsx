@@ -14,7 +14,7 @@ describe('ObservabilityTab', () => {
     vi.clearAllMocks();
   });
 
-  it('defaults to Desligado selected', async () => {
+  it('defaults to Off selected', async () => {
     apiFetch.mockImplementation(() => getJson({
       mode: 'off', local_available: true, custom: { endpoint: '', api_key: '' },
       resolved: null, warning: null,
@@ -22,7 +22,7 @@ describe('ObservabilityTab', () => {
 
     render(<ObservabilityTab />);
 
-    const off = await screen.findByRole('radio', { name: /Desligado/i });
+    const off = await screen.findByRole('radio', { name: /Off/i });
     expect(off.checked).toBe(true);
   });
 
@@ -193,15 +193,15 @@ describe('ObservabilityTab', () => {
     expect(screen.queryByTestId('observability-push-warning')).toBeNull();
   });
 
-  it('shows the fallback warning when Local was reset to Desligado', async () => {
+  it('shows the fallback warning when Local was reset to Off', async () => {
     apiFetch.mockImplementation(() => getJson({
       mode: 'off', local_available: false, custom: { endpoint: '', api_key: '' },
       resolved: null,
-      warning: 'aw-app-signoz was uninstalled — Observability mode reset to Desligado (was Local).',
+      warning: 'aw-app-signoz was uninstalled — Observability mode reset to Off (was Local).',
     }));
 
     render(<ObservabilityTab />);
 
-    expect(await screen.findByText(/reset to Desligado/i)).toBeTruthy();
+    expect(await screen.findByText(/reset to Off/i)).toBeTruthy();
   });
 });
