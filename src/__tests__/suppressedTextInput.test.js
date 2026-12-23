@@ -174,8 +174,8 @@ describe('attachSuppressedTextInput', () => {
     expect(input.getAttribute('data-aw-kbd-untappable')).toBe('1');
   });
 
-  // Real-device regression: "eu pressiono a tecla focado no campo da busca mas
-  // nao funciona". On iOS a tap lands on the non-focusable wrapper, so WebKit
+  // Real-device regression: "I press the key focused on the search field but
+  // it does not work". On iOS a tap lands on the non-focusable wrapper, so WebKit
   // drops focus to <body> once the gesture ends, and every hardware keystroke
   // then targets <body> — outside containerEl, where the old container-scoped
   // listener could never see it.

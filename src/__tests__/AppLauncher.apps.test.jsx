@@ -465,8 +465,8 @@ describe('AppLauncher — F5 Apps view', () => {
 // Opening the launcher used to autofocus the search field, which on a real
 // iPhone raises the OS keyboard over the app grid unasked. While the top-bar
 // suppress toggle is on, the field is now never focused and never tappable —
-// Frederico's rule is absolute ("enquanto aquele ícone de suppress estiver
-// ativo, o teclado do iPhone nunca deve aparecer"), so there is deliberately
+// Frederico's rule is absolute ("as long as that suppress icon is
+// active, the iPhone keyboard must never appear"), so there is deliberately
 // no tap-to-type exception. A non-editable focus proxy takes that focus and
 // forwards hardware keystrokes into setQuery.
 //
@@ -562,8 +562,8 @@ describe('AppLauncher — iPhone keyboard suppression', () => {
   });
 
   // Real-device regression (Frederico, on the first cut): suppression made the
-  // field completely inert — "ele nem deixa eu entrar no campo de busca, nao
-  // consigo buscar". A tap must ACTIVATE search without ever focusing the real
+  // field completely inert — "it won't even let me into the search field, I
+  // can't search". A tap must ACTIVATE search without ever focusing the real
   // input (which is what would raise the OS keyboard), and must put up the
   // in-app keyboard so a touch-only user can actually type.
   it('a tap on the search box silently activates search — NO keyboard of any kind', async () => {

@@ -1361,7 +1361,7 @@ export default function MobileApp() {
         ) : (
           <>
             {/* Logo — same "❯ aw" wordmark as the desktop top bar in
-                App.jsx (Direção B: Signal Amber identity). Keeping the
+                App.jsx (Direction B: Signal Amber identity). Keeping the
                 two surfaces visually identical so the brand reads the
                 same whether the user is on a phone or a laptop. */}
             <div className="flex items-center shrink-0">

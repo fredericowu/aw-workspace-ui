@@ -304,7 +304,7 @@ describe('AppsMarketplace', () => {
 
     // no match -> empty state
     fireEvent.change(search, { target: { value: 'nonexistent-xyz' } });
-    expect(screen.getByText('nenhum app encontrado')).toBeInTheDocument();
+    expect(screen.getByText('no apps found')).toBeInTheDocument();
 
     // clearing restores the full list
     fireEvent.change(search, { target: { value: '' } });

@@ -534,7 +534,7 @@ export default function AppsMarketplace({ installedApps, onInstalled, onUninstal
             {catalog && allApps.length === 0 ? (
               <p className="appmkt-empty">No apps in the catalog.</p>
             ) : catalog && apps.length === 0 ? (
-              <p className="appmkt-empty">nenhum app encontrado</p>
+              <p className="appmkt-empty">no apps found</p>
             ) : (
               <ul className="appmkt-list">
                 {apps.map((app) => (

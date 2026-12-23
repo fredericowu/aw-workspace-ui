@@ -15,7 +15,7 @@ import { apiFetch } from '../auth';
 // - local — an explicit opt-in, only selectable while aw-app-signoz is
 //   installed; endpoint + key are resolved server-side, nothing typed here.
 //   Differs from auto only in what happens if the app disappears: this one
-//   falls back to Desligado and stays there (see the warning banner below).
+//   falls back to Off and stays there (see the warning banner below).
 // - custom — endpoint + key typed by hand, e.g. pointing at the
 //   aw-app-signoz of a *different* workspace of the same owner.
 
@@ -25,11 +25,11 @@ const MODES = [
     label: 'Auto',
     hint: 'Uses this workspace’s own aw-app-signoz automatically while it’s installed; exports nothing otherwise.',
   },
-  { key: 'off', label: 'Desligado', hint: 'Nothing is exported, even if aw-app-signoz is installed.' },
+  { key: 'off', label: 'Off', hint: 'Nothing is exported, even if aw-app-signoz is installed.' },
   {
     key: 'local',
     label: 'Local (fixed)',
-    hint: 'Same as Auto, but if aw-app-signoz is later uninstalled this falls back to Desligado instead of resuming automatically.',
+    hint: 'Same as Auto, but if aw-app-signoz is later uninstalled this falls back to Off instead of resuming automatically.',
   },
   {
     key: 'custom',
@@ -240,7 +240,7 @@ export default function ObservabilityTab() {
       <div className="max-w-2xl pt-3 text-[10px] text-[var(--color-text-muted)]">
         Persisted in this workspace's own settings table (key <code>observability</code>).
         If <code>aw-app-signoz</code> is uninstalled while Local is selected, this falls back
-        to Desligado and shows a warning here rather than silently keeping a dead endpoint.
+        to Off and shows a warning here rather than silently keeping a dead endpoint.
         This workspace's own core process (logs + traces) already exports itself under Auto
         and Local. aw-backend and mcp-gateway are not instrumented yet — a working config
         here has nothing to export from them until that happens separately.

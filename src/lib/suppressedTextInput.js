@@ -54,8 +54,8 @@
  * cut answered "how does someone type with no keyboard?" by popping the in-app
  * virtual keyboard on tap, which is the same mistake in a new costume. The
  * user of this mode HAS a Bluetooth keyboard — that is why suppression is on —
- * and wants zero keyboards on screen: "eu to com o teclado bluetooth, por isso
- * eu quero dar o supress... nao quero ver o teclado virtual que criamos".
+ * and wants zero keyboards on screen: "I have the bluetooth keyboard on, that is why
+ * I want to turn on suppress... I don't want to see the virtual keyboard we built".
  * Focusing the proxy is the whole job; the hardware keyboard does the rest.
  *
  * Scope: iPhone-class touch devices only. Desktop, iPad and everything else
